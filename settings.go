@@ -13,25 +13,36 @@ func (a *app) settingsView(c *ui.Context) {
 	ui.Scroll(c.Key("settings-scroll")).Grow(1).Basis(0).Scrollbars(false).Children(func() {
 		ui.Column(c.Key("settings")).FillWidth().Gap(6).Padding(2, 0, 14, 0).Children(func() {
 			a.section(c, "sec.display", func() {
-				a.segmentRow(c, "title.mode", &s.Title, []string{"logo", "clock"}, []string{"title.logo", "title.clock"})
-				a.divider(c)
 				a.segmentRow(c, "language", &s.Language, []string{langZh, langEn}, []string{"中文", "English"})
 				a.divider(c)
 				a.segmentRow(c, "scale", &s.Scale, []string{"compact", "default", "large"},
 					[]string{"scale.compact", "scale.default", "scale.large"})
 			})
 			a.section(c, "sec.look", func() {
-				a.segmentRow(c, "appearance", &s.Appearance, []string{"system", "light", "dark"},
-					[]string{"appearance.system", "appearance.light", "appearance.dark"})
-				a.divider(c)
 				a.accentRow(c)
 				a.divider(c)
 				a.segmentRow(c, "glass", &s.Glass, []string{"frosted", "clear"}, []string{"glass.frosted", "glass.clear"})
 				a.divider(c)
 				a.transparencyRow(c)
 			})
+			a.section(c, "float", func() {
+				a.segmentRow(c, "float", &s.Float, []string{floatBall, floatIcon}, []string{"float.ball", "float.icon"})
+				a.divider(c)
+				away := s.DimAway
+				a.switchRow(c, "dim.away", &away, func() {
+					s.DimAway = away
+					a.save()
+				})
+				if s.DimAway {
+					a.divider(c)
+					a.dimLevelRow(c)
+				}
+			})
 			a.section(c, "sec.general", func() {
-				pin := s.AlwaysOnTop
+				desk := s.Pinned
+				a.switchRow(c, "desk", &desk, func() { a.setPinned(desk) })
+				a.divider(c)
+				pin := s.AlwaysOnTop && !s.Pinned
 				a.switchRow(c, "pin", &pin, func() { a.setAlwaysOnTop(pin) })
 				a.divider(c)
 				login := a.openAtLogin
@@ -186,24 +197,7 @@ func (a *app) transparencyRow(c *ui.Context) {
 			ui.Textf(c, "%d%%", int(math.Round(s.Transparency*100))).FontSize(a.m.small).TextColor(p.muted)
 		})
 		v := s.Transparency * 100
-		const thumb = 18
-		sl := ui.SliderBase(c.Key("slider"), &v, 10, 100).Step(1).FillWidth().Height(24).PaddingX(thumb / 2).
-			Label(a.tr("transparency"))
-		at := float32((v - 10) / 90)
-		hover := sl.Hovered() || sl.Pressed()
-		sl.Draw(func(pt *ui.Painter, r ui.Rect) {
-			x0, w := r.X+thumb/2, r.W-thumb
-			cy := r.Y + r.H/2
-			pt.Fill(ui.Rect{X: x0, Y: cy - 2, W: w, H: 4}, p.track, 2)
-			pt.Fill(ui.Rect{X: x0, Y: cy - 2, W: w * at, H: 4}, p.accent, 2)
-			x := x0 + w*at
-			ring := p.segShadow
-			if hover {
-				ring = p.accent.Alpha(0.35)
-			}
-			pt.Fill(ui.Rect{X: x - thumb/2 - 1, Y: cy - thumb/2 - 1, W: thumb + 2, H: thumb + 2}, ring, thumb/2+1)
-			pt.Fill(ui.Rect{X: x - thumb/2, Y: cy - thumb/2, W: thumb, H: thumb}, ui.Hex("#ffffff"), thumb/2)
-		})
+		a.slider(c, "slider", &v, 10, 100, a.tr("transparency"))
 		if nv := math.Round(v) / 100; nv != s.Transparency {
 			s.Transparency = nv
 			a.settingsChanged()
@@ -211,11 +205,58 @@ func (a *app) transparencyRow(c *ui.Context) {
 	})
 }
 
+// dimLevelRow sets how far everything but the tasks fades while the
+// pointer is away: the opacity it fades to.
+func (a *app) dimLevelRow(c *ui.Context) {
+	p := a.pal
+	s := a.data.Settings
+	ui.Column(c.Key("dim-level")).FillWidth().Gap(4).Padding(9, 0, 8, 0).Children(func() {
+		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
+			ui.Text(c, a.tr("dim.level")).FontSize(a.m.task).TextColor(p.text).Grow(1)
+			ui.Textf(c, "%d%%", int(math.Round(s.DimLevel*100))).FontSize(a.m.small).TextColor(p.muted)
+		})
+		v := s.DimLevel * 100
+		a.slider(c, "slider", &v, 10, 90, a.tr("dim.level"))
+		if nv := math.Round(v) / 100; nv != s.DimLevel {
+			s.DimLevel = nv
+			a.save()
+		}
+		ui.Text(c, a.tr("dim.hint")).FontSize(a.m.small - 0.5).TextColor(p.faint)
+	})
+}
+
+// slider is DiDa's slider, in the accent.
+func (a *app) slider(c *ui.Context, key string, v *float64, lo, hi float64, label string) {
+	p := a.pal
+	const thumb = 18
+	sl := ui.SliderBase(c.Key(key), v, lo, hi).Step(1).FillWidth().Height(24).PaddingX(thumb / 2).Label(label)
+	at := float32((*v - lo) / (hi - lo))
+	hover := sl.Hovered() || sl.Pressed()
+	sl.Draw(func(pt *ui.Painter, r ui.Rect) {
+		x0, w := r.X+thumb/2, r.W-thumb
+		cy := r.Y + r.H/2
+		pt.Fill(ui.Rect{X: x0, Y: cy - 2, W: w, H: 4}, p.track, 2)
+		pt.Fill(ui.Rect{X: x0, Y: cy - 2, W: w * at, H: 4}, p.accent, 2)
+		x := x0 + w*at
+		ring := p.segShadow
+		if hover {
+			ring = p.accent.Alpha(0.35)
+		}
+		pt.Fill(ui.Rect{X: x - thumb/2 - 1, Y: cy - thumb/2 - 1, W: thumb + 2, H: thumb + 2}, ring, thumb/2+1)
+		pt.Fill(ui.Rect{X: x - thumb/2, Y: cy - thumb/2, W: thumb, H: thumb}, ui.Hex("#ffffff"), thumb/2)
+	})
+}
+
 // switchRow is a setting turned on and off, drawn in the accent.
 func (a *app) switchRow(c *ui.Context, key string, on *bool, changed func()) {
 	p := a.pal
-	a.settingRow(c, key, func() {
-		before := *on
+	before := *on
+	ui.Row(c.Key(key)).FillWidth().MinHeight(40).Gap(10).AlignItems(ui.Center).Children(func() {
+		// A click on the label toggles the switch too.
+		label := ui.Text(c, a.tr(key)).FontSize(a.m.task).TextColor(p.text).Grow(1).SingleLine()
+		if label.Clicked() {
+			*on = !*on
+		}
 		sw := ui.SwitchBase(c.Key("switch"), on).Size(38, 22).Radius(11).Padding(2).Label(a.tr(key)).Shrink(0)
 		bg := p.track
 		if *on {

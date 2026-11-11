@@ -56,13 +56,21 @@ func (a *app) view(c *ui.Context) {
 	t.Font = textFamily
 	c.SetTheme(&t)
 
-	// The veil over the glass sets how much of the desktop shows through.
+	// While the pointer stays away, everything but the tasks fades, the
+	// veil over the glass with it, so the list floats over the desktop.
+	root := c.Root()
+	a.dim = a.awayDim(c, root)
+	fade := a.chromeOpacity()
+
+	// The veil over the glass sets how much of the desktop shows through;
+	// away, it thins to nothing and the rim lights up, as Liquid Glass.
 	if c.Vibrancy() {
-		c.Root().Background(p.tint)
+		root.Background(p.tint.Alpha(a.veilOpacity())).Radius(24)
+		liquidRim(root, p.dark, a.dim)
 	} else {
 		solid := p.tint
 		solid.A = 255
-		c.Root().Background(solid)
+		root.Background(solid)
 	}
 	if a.notice != "" {
 		c.Toast(a.notice)
@@ -79,7 +87,7 @@ func (a *app) view(c *ui.Context) {
 	}
 
 	ui.Column(c.Key("main")).Fill().Padding(8, 14, 3, 14).Children(func() {
-		a.header(c)
+		ui.Column(c.Key("chrome-top")).FillWidth().Opacity(fade).Children(func() { a.header(c) })
 		ui.Box(c.Key("pages")).FillWidth().Grow(1).Basis(0).Children(func() {
 			page := ui.Column(c.Key(a.page)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Transition(pageMotion)
 			page.Children(func() {
@@ -87,12 +95,12 @@ func (a *app) view(c *ui.Context) {
 					a.settingsView(c)
 					return
 				}
-				a.tabs(c)
+				ui.Column(c.Key("chrome-tabs")).FillWidth().Opacity(fade).Children(func() { a.tabs(c) })
 				a.list(c)
 				if a.composerOpen {
 					a.composer(c)
 				}
-				a.handle(c)
+				ui.Column(c.Key("chrome-handle")).FillWidth().Opacity(fade).Children(func() { a.handle(c) })
 			})
 		})
 	})
@@ -114,10 +122,13 @@ func (a *app) shortcuts(c *ui.Context) {
 		a.togglePage()
 	}
 	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyP) {
-		a.setAlwaysOnTop(!a.data.Settings.AlwaysOnTop)
+		a.setPinned(!a.data.Settings.Pinned)
 	}
 	if c.Shortcut(ui.Cmd, ui.KeyW) {
 		a.hideWindow()
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyM) {
+		a.later(a.shrink)
 	}
 	if a.page == pageSettings {
 		if c.Shortcut(0, ui.KeyEscape) {
@@ -144,10 +155,20 @@ func (a *app) shortcuts(c *ui.Context) {
 			a.closeComposer()
 		case a.anySwiped():
 			a.resetSwipes()
-		default:
+		case !a.data.Settings.Pinned: // a widget stays on the desktop
 			a.hideWindow()
 		}
 	}
+}
+
+// toggleDark switches between light and dark, away from the system's.
+func (a *app) toggleDark(dark bool) {
+	if dark {
+		a.data.Settings.Appearance = "light"
+	} else {
+		a.data.Settings.Appearance = "dark"
+	}
+	a.settingsChanged()
 }
 
 func (a *app) togglePage() {
@@ -175,13 +196,15 @@ func (a *app) anySwiped() bool {
 
 func (a *app) header(c *ui.Context) {
 	p := a.pal
-	ui.Box(c.Key("header")).FillWidth().Height(a.m.headerH).Center().DragWindow().Children(func() {
+	header := ui.Box(c.Key("header")).FillWidth().Height(a.m.headerH).Center()
+	if !a.data.Settings.Pinned {
+		header.DragWindow()
+	}
+	header.Children(func() {
 		if a.page == pageSettings {
 			ui.Text(c, a.tr("settings")).FontSize(a.m.group + 2).FontWeight(600).TextColor(p.text)
-		} else if a.data.Settings.Title == "clock" {
-			a.titleClock(c)
 		} else {
-			ui.Text(c, "DiDa").Font(titleFamily).FontSize(a.m.title).TextColor(p.title).LineHeight(1.1)
+			a.titleSwitch(c)
 		}
 
 		// Left: back from the settings, or the pin.
@@ -193,24 +216,76 @@ func (a *app) header(c *ui.Context) {
 				}
 				return
 			}
-			on := a.data.Settings.AlwaysOnTop
-			tip := a.tr("pin.off")
+			on := a.data.Settings.Pinned
+			tip := a.tr("desk.off")
 			if on {
-				tip = a.tr("pin.on")
+				tip = a.tr("desk.on")
 			}
-			pin := a.iconButton(c, "pin", iconPin, a.tr("pin"), on).Tooltip(tip)
+			pin := a.iconButton(c, "pin", iconPin, a.tr("desk"), on).Tooltip(tip)
+			if on {
+				pin.Background(p.accent.Alpha(0.14))
+			}
 			if pin.Clicked() {
-				a.setAlwaysOnTop(!on)
+				a.setPinned(!on)
 			}
 		})
-		// Right: the settings.
-		ui.Row(c.Key("right")).Absolute().Top(0).Bottom(0).Right(-4).AlignItems(ui.Center).Children(func() {
-			gear := a.iconButton(c, "gear", iconGear, a.tr("settings"), a.page == pageSettings).Tooltip(a.tr("settings.open"))
-			if gear.Clicked() {
-				a.togglePage()
+		// Right: shrink to the floater, then light or dark. The settings
+		// open with ⌘, or from the app's menu.
+		ui.Row(c.Key("right")).Absolute().Top(0).Bottom(0).Right(-4).Gap(2).AlignItems(ui.Center).Children(func() {
+			shrink := a.iconButton(c, "shrink", iconShrink, a.tr("float.shrink"), false).Tooltip(a.tr("float.shrink"))
+			if shrink.Clicked() {
+				a.later(a.shrink)
+			}
+			dark := c.Theme().Dark
+			icon, tip := iconMoon, a.tr("theme.toDark")
+			if dark {
+				icon, tip = iconSun, a.tr("theme.toLight")
+			}
+			mode := a.iconButton(c, "mode", icon, tip, false).Tooltip(tip)
+			if mode.Clicked() {
+				a.toggleDark(dark)
 			}
 		})
 	})
+}
+
+// titleSwitch is the logo or the date in the title bar; a click turns one
+// into the other, the new one coming in through a short blur.
+func (a *app) titleSwitch(c *ui.Context) {
+	p := a.pal
+	s := a.data.Settings
+	tip := a.tr("title.toClock")
+	if s.Title == "clock" {
+		tip = a.tr("title.toLogo")
+	}
+	b := ui.ButtonBase(c.Key("title")).Padding(2, 10).Radius(10).Center().Label(tip).Tooltip(tip).FocusRing(false)
+	if b.Hovered() {
+		b.Background(p.chip.Alpha(0.6))
+	}
+	b.Transition(ui.ElementTransition{Colors: true, Duration: 150 * time.Millisecond})
+	b.Children(func() {
+		swap := ui.ElementTransition{
+			Animation:  &ui.Snappy,
+			Enter:      &ui.Motion{Y: 6, Blur: 4},
+			Exit:       &ui.Motion{Y: -6, Blur: 4},
+			AfterExits: true,
+		}
+		ui.Box(c.Key(s.Title)).Center().Transition(swap).Children(func() {
+			if s.Title == "clock" {
+				a.titleClock(c)
+			} else {
+				ui.Text(c, "DiDa").Font(titleFamily).FontSize(a.m.title).TextColor(p.title).LineHeight(1.1)
+			}
+		})
+	})
+	if b.Clicked() {
+		if s.Title == "clock" {
+			s.Title = "logo"
+		} else {
+			s.Title = "clock"
+		}
+		a.save()
+	}
 }
 
 // iconButton is a small borderless button showing an icon, strong while
@@ -301,7 +376,7 @@ func (a *app) group(c *ui.Context, g *Group, tasks []*Task, status Status) {
 	p := a.pal
 	m := a.m
 	ui.Column(c.Key(g.ID)).FillWidth().Margin(2, 0, 4, 0).Children(func() {
-		head := ui.Row(c.Key("head")).Padding(5, 2).Gap(5).Radius(8).AlignItems(ui.Center)
+		head := ui.Row(c.Key("head")).Padding(5, 2).Gap(5).Radius(8).AlignItems(ui.Center).Opacity(a.chromeOpacity())
 		hovered := head.Hovered()
 		head.ContextMenu(func(menu *ui.Menu) {
 			if menu.Item(a.tr("group.add")).Chosen() {

@@ -15,6 +15,7 @@ type app struct {
 	store *store
 
 	win      *mygo.Window
+	floatWin *mygo.Window
 	tray     *mygo.Tray
 	trayMenu *mygo.Menu
 	quitting bool
@@ -59,9 +60,28 @@ type app struct {
 	onSettings func()
 	onLogin    func(bool)
 	onShortcut func(string)
-	glass      string // the glass the window has
-	accent     string // the theme color the window's glass is tinted with
-	lang       string // the language of the tray's menu
+	onPin      func(bool) // main pins the window to the desktop
+	unpin      func()     // what frees the pinned window
+
+	// The floater, and the hooks main gives it to show and move windows.
+	collapsed    bool
+	float        floatState
+	onShrink     func()
+	onExpand     func()
+	onFloatStyle func()
+	onQuit       func()
+	moveFloat    func(dx, dy float32)
+	settleFloat  func()
+
+	// dim is how faded the window is as the pointer stays away, from 0 to
+	// 1, and leftAt when the pointer left.
+	dim       float32
+	leftAt    time.Time
+	awayGlass bool       // the window's glass is clear for the pointer away
+	onAway    func(bool) // main switches the system's glass
+	glass     string     // the glass the window has
+	accent    string     // the theme color the window's glass is tinted with
+	lang      string     // the language of the tray's menu
 }
 
 // editState is the title or group name being renamed in place.
@@ -334,6 +354,22 @@ func (a *app) startSubtaskEdit(t *Task, s *Subtask) {
 
 // ---- settings ----
 
+// setPinned pins the window to the desktop as a widget, or frees it.
+func (a *app) setPinned(v bool) {
+	s := a.data.Settings
+	if s.Pinned == v {
+		return
+	}
+	s.Pinned = v
+	if a.onPin != nil {
+		a.onPin(v)
+	}
+	if a.onSettings != nil {
+		a.syncTrayMenu()
+	}
+	a.save()
+}
+
 // applySettings makes the window and the tray follow the settings. The
 // view follows them by itself.
 func (a *app) applySettings() {
@@ -361,6 +397,9 @@ func (a *app) setShortcut(acc string) {
 }
 
 func (a *app) setAlwaysOnTop(v bool) {
+	if v && a.data.Settings.Pinned {
+		a.setPinned(false) // above the others is not on the desktop
+	}
 	a.data.Settings.AlwaysOnTop = v
 	if a.win != nil {
 		a.win.SetAlwaysOnTop(v)

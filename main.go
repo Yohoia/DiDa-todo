@@ -82,13 +82,22 @@ func (a *app) ready() {
 		Vibrancy:          glassFor(a.data.Settings.Glass),
 		VibrancyTint:      tintCSS(accentByName(a.data.Settings.Accent)),
 		CornerRadius:      24,
-		AlwaysOnTop:       a.data.Settings.AlwaysOnTop,
+		AlwaysOnTop:       a.data.Settings.AlwaysOnTop && !a.data.Settings.Pinned,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
 		Content:           ui.View(a.view),
 	})
 	// Keep the glass frosted the same way whether or not DiDa is in front.
 	a.win.SetActiveAppearance(true)
+	// DiDa is a small pane, never a maximized window: a double click on
+	// the title bar's empty space would zoom it to fill the screen.
+	if a.win.IsMaximized() {
+		a.win.Unmaximize()
+		a.win.SetSize(windowW, windowH)
+	}
+	a.win.OnMaximize(func() {
+		a.win.Unmaximize()
+	})
 	a.win.OnClose(func(e *mygo.CloseEvent) {
 		if !a.quitting {
 			e.PreventDefault()
@@ -99,10 +108,76 @@ func (a *app) ready() {
 	a.schedule = func(d time.Duration, fn func()) {
 		time.AfterFunc(d, func() { a.win.Update(fn) })
 	}
+	a.setupFloater()
+	a.onPin = func(v bool) {
+		if v {
+			a.unpin = pinToDesktop(a.win)
+			return
+		}
+		if a.unpin != nil {
+			a.unpin()
+			a.unpin = nil
+		}
+		a.win.SetAlwaysOnTop(a.data.Settings.AlwaysOnTop)
+	}
+	if a.data.Settings.Pinned {
+		a.unpin = pinToDesktop(a.win)
+	}
+	// Away, the window turns to the clear Liquid Glass of macOS 26, the
+	// desktop bent through its rim, and drops its shadow, which would
+	// outline the pane; the veil still covers the glass as it swaps, then
+	// thins away. Back, it is the user's glass again.
+	a.onAway = func(away bool) {
+		v := glassFor(a.data.Settings.Glass)
+		if away {
+			v = mygo.VibrancyGlassClear
+		}
+		a.win.SetVibrancy(v)
+		a.win.SetVibrancyTint(tintCSS(accentByName(a.data.Settings.Accent)))
+		a.win.SetHasShadow(!away && !a.data.Settings.Pinned)
+	}
+	a.setAppMenu()
 	a.promoteDue() // tasks that were waiting when DiDa last quit
 
 	a.setupTray()
 	a.registerShortcut(a.data.Settings.Shortcut)
+}
+
+// setAppMenu is the menu bar's, in the language of the settings, with
+// Settings… on ⌘, in the app's menu.
+func (a *app) setAppMenu() {
+	open := func(*mygo.MenuItem, *mygo.Window) { a.openSettings() }
+	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
+		{Label: "DiDa", Submenu: []*mygo.MenuItem{
+			{Role: mygo.RoleAbout, Label: a.tr("menu.about")},
+			mygo.Separator(),
+			{Label: a.tr("menu.settings"), Accelerator: "CmdOrCtrl+,", Click: open},
+			mygo.Separator(),
+			{Role: mygo.RoleHide, Label: a.tr("menu.hide")},
+			{Role: mygo.RoleHideOthers},
+			{Role: mygo.RoleUnhide},
+			mygo.Separator(),
+			{Role: mygo.RoleQuit, Label: a.tr("tray.quit")},
+		}},
+		{Role: mygo.RoleEditMenu},
+		{Label: a.tr("menu.window"), Submenu: []*mygo.MenuItem{
+			{Label: a.tr("tray.shrink"), Accelerator: "CmdOrCtrl+M", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.win.Update(func() {
+					if !a.collapsed {
+						a.shrink()
+					}
+				})
+			}},
+			{Label: a.tr("desk"), Accelerator: "CmdOrCtrl+Shift+P", Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.win.Update(func() { a.setPinned(!a.data.Settings.Pinned) })
+			}},
+			{Label: a.tr("pin"), Click: func(*mygo.MenuItem, *mygo.Window) {
+				a.win.Update(func() { a.setAlwaysOnTop(!a.data.Settings.AlwaysOnTop) })
+			}},
+			mygo.Separator(),
+			{Role: mygo.RoleClose},
+		}},
+	}))
 }
 
 func themeSource(appearance string) mygo.ThemeSource {
@@ -141,6 +216,7 @@ func (a *app) applyToSystem() {
 	if a.lang != s.Language {
 		a.lang = s.Language
 		a.rebuildTrayMenu()
+		a.setAppMenu()
 	}
 }
 
@@ -157,7 +233,17 @@ func (a *app) showWindow() {
 	if a.win == nil {
 		return
 	}
+	if a.collapsed {
+		a.expand()
+		return
+	}
 	a.win.Show()
+	if a.data.Settings.Pinned {
+		// A widget shows where it is, on the desktop, without taking the
+		// keyboard from the app in front.
+		keepPinned(a.win)
+		return
+	}
 	a.win.Focus()
 	mygo.App.Focus()
 }
@@ -170,6 +256,19 @@ func (a *app) hideWindow() {
 
 func (a *app) toggleWindow() {
 	if a.win == nil {
+		return
+	}
+	if a.collapsed {
+		a.expand()
+		return
+	}
+	if a.data.Settings.Pinned {
+		// A widget stays on the desktop: the shortcut gives it the
+		// keyboard there, to type a task, without raising it over apps.
+		a.win.Show()
+		keepPinned(a.win)
+		a.win.Focus()
+		mygo.App.Focus()
 		return
 	}
 	if a.win.IsVisible() && a.win.IsFocused() {
@@ -246,8 +345,20 @@ func (a *app) rebuildTrayMenu() {
 			})
 		}},
 		{Label: a.tr("tray.settings"), Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() }},
+		{Label: a.tr("tray.shrink"), Click: func(*mygo.MenuItem, *mygo.Window) {
+			a.win.Update(func() {
+				if !a.collapsed {
+					a.shrink()
+				}
+			})
+		}},
 		mygo.Separator(),
-		{ID: "pin", Label: a.tr("pin"), Type: mygo.MenuItemCheckbox, Checked: s.AlwaysOnTop,
+		{ID: "desk", Label: a.tr("desk"), Type: mygo.MenuItemCheckbox, Checked: s.Pinned,
+			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
+				v := item.Checked
+				a.win.Update(func() { a.setPinned(v) })
+			}},
+		{ID: "pin", Label: a.tr("pin"), Type: mygo.MenuItemCheckbox, Checked: s.AlwaysOnTop && !s.Pinned,
 			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
 				v := item.Checked
 				a.win.Update(func() { a.setAlwaysOnTop(v) })
@@ -270,7 +381,10 @@ func (a *app) syncTrayMenu() {
 	}
 	s := a.data.Settings
 	if it := a.trayMenu.ItemByID("pin"); it != nil {
-		it.SetChecked(s.AlwaysOnTop)
+		it.SetChecked(s.AlwaysOnTop && !s.Pinned)
+	}
+	if it := a.trayMenu.ItemByID("desk"); it != nil {
+		it.SetChecked(s.Pinned)
 	}
 	if it := a.trayMenu.ItemByID("login"); it != nil {
 		it.SetChecked(a.openAtLogin)

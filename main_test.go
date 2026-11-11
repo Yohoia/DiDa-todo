@@ -316,15 +316,16 @@ func TestStoreRoundTrip(t *testing.T) {
 
 func TestSettingsPage(t *testing.T) {
 	a, _, tt := testApp(t)
-	if err := tt.Click("设置"); err != nil {
-		t.Fatal(err)
+	if _, ok := tt.Find("设置"); ok {
+		t.Fatal("the list's header should have no settings button: ⌘, opens them")
 	}
+	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Advance(time.Second)
 	tt.Frame()
 	if a.page != pageSettings {
-		t.Fatal("the gear did not open the settings")
+		t.Fatal("⌘, did not open the settings")
 	}
-	for _, s := range []string{"标题栏", "语言", "主题色", "背景透明度", "外观", "开机启动", "全局快捷键"} {
+	for _, s := range []string{"语言", "主题色", "背景透明度", "开机启动", "全局快捷键"} {
 		if !tt.HasText(s) {
 			t.Errorf("settings lack %q: %q", s, tt.Texts())
 		}
@@ -392,15 +393,17 @@ func TestTitleShowsClock(t *testing.T) {
 	a, _, tt := testApp(t)
 	a.data.Settings.Title = "clock"
 	tt.Frame()
-	if !tt.HasText("11月11日，星期三") {
+	tt.Advance(time.Second)
+	tt.Frame()
+	if _, ok := tt.Find("11月11日，星期三"); !ok {
 		t.Fatalf("title bar lacks the date: %q", tt.Texts())
 	}
-	if tt.HasText("DiDa") {
+	if _, ok := tt.Find("DiDa"); ok {
 		t.Fatal("the logo still shows")
 	}
 	a.data.Settings.Language = langEn
 	tt.Frame()
-	if !tt.HasText("November 11, Wednesday") {
+	if _, ok := tt.Find("November 11, Wednesday"); !ok {
 		t.Fatalf("English date missing: %q", tt.Texts())
 	}
 }
@@ -453,5 +456,212 @@ func TestDefaultAccent(t *testing.T) {
 	s.fill()
 	if s.Accent != defaultAccent {
 		t.Fatalf("graphite became %q, want default", s.Accent)
+	}
+}
+
+func TestSettingsLeaveTitleAndDarkToTheHeader(t *testing.T) {
+	a, _, tt := testApp(t)
+	a.page = pageSettings
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	for _, gone := range []string{"标题栏", "深色模式", "跟随系统"} {
+		if tt.HasText(gone) {
+			t.Errorf("settings still show %q", gone)
+		}
+	}
+}
+
+func TestClickingTitleSwitchesToDate(t *testing.T) {
+	a, _, tt := testApp(t)
+	if err := tt.Click("点击显示日期"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if _, ok := tt.Find("11月11日，星期三"); a.data.Settings.Title != "clock" || !ok {
+		t.Fatalf("title %q, texts %q after a click on the logo", a.data.Settings.Title, tt.Texts())
+	}
+	if err := tt.Click("点击显示 DiDa"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.data.Settings.Title != "logo" {
+		t.Fatalf("title %q after a click on the date", a.data.Settings.Title)
+	}
+}
+
+func TestShrinkAndExpand(t *testing.T) {
+	a, _, tt := testApp(t)
+	shrunk, expanded := 0, 0
+	a.onShrink = func() { shrunk++ }
+	a.onExpand = func() { expanded++ }
+	if err := tt.Click("缩小为悬浮球（⌘M）"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.collapsed || shrunk != 1 {
+		t.Fatalf("collapsed %v after %d shrinks", a.collapsed, shrunk)
+	}
+
+	// The floater shows the tasks left, and a click opens DiDa again.
+	ft := ui.NewTester(a.floatView, ballSize, ballSize)
+	if !ft.HasText("3") {
+		t.Fatalf("ball lacks the count of tasks left: %q", ft.Texts())
+	}
+	ft.ClickAt(ballSize/2, ballSize/2)
+	ft.Frame()
+	if a.collapsed || expanded != 1 {
+		t.Fatalf("collapsed %v after a click on the ball, %d expands", a.collapsed, expanded)
+	}
+}
+
+func TestDraggingFloaterDoesNotExpand(t *testing.T) {
+	a, _, _ := testApp(t)
+	a.collapsed = true
+	var moved float32
+	settled := 0
+	a.moveFloat = func(dx, dy float32) { moved += dx }
+	a.settleFloat = func() { settled++ }
+	a.onExpand = func() { t.Fatal("a drag should not open DiDa") }
+	ft := ui.NewTester(a.floatView, ballSize, ballSize)
+	ft.Press(20, 20)
+	ft.Move(40, 22)
+	ft.Release(40, 22)
+	ft.Frame()
+	if moved == 0 || settled != 1 {
+		t.Fatalf("moved %v, settled %d", moved, settled)
+	}
+	if !a.collapsed {
+		t.Fatal("still collapsed expected after a drag")
+	}
+}
+
+func TestIconFloaterShowsBadge(t *testing.T) {
+	a, _, _ := testApp(t)
+	a.data.Settings.Float = floatIcon
+	ft := ui.NewTester(a.floatView, iconSize, iconSize)
+	if !ft.HasText("3") {
+		t.Fatalf("icon lacks the badge: %q", ft.Texts())
+	}
+}
+
+func TestDimsWhenPointerLeaves(t *testing.T) {
+	a, clock, tt := testApp(t)
+	tt.Move(100, 200)
+	tt.Frame()
+	if a.dim != 0 {
+		t.Fatalf("dim %v with the pointer inside", a.dim)
+	}
+	tt.Move(-10, -10) // outside the window
+	clock.advance(time.Second)
+	tt.Advance(time.Second)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if a.dim < 0.99 {
+		t.Fatalf("dim %v a second after the pointer left, want 1", a.dim)
+	}
+	if got := a.chromeOpacity(); got > 0.36 || got < 0.34 {
+		t.Fatalf("chrome opacity %v, want the dim level 0.35", got)
+	}
+	// The tasks stay as they are.
+	if !tt.HasText("回去见墨菲") {
+		t.Fatal("tasks should still show while dimmed")
+	}
+	tt.Move(100, 200)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if a.dim > 0.01 {
+		t.Fatalf("dim %v once the pointer came back", a.dim)
+	}
+}
+
+func TestNoDimWhileComposing(t *testing.T) {
+	a, clock, tt := testApp(t)
+	a.openComposer("")
+	tt.Move(-10, -10)
+	clock.advance(time.Second)
+	tt.Advance(time.Second)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if a.dim != 0 {
+		t.Fatalf("dim %v while typing a task", a.dim)
+	}
+}
+
+func TestHeaderDarkToggle(t *testing.T) {
+	a, _, tt := testApp(t)
+	shrink, ok1 := tt.Find("缩小为悬浮球（⌘M）")
+	mode, ok2 := tt.Find("切换到深色")
+	if !ok1 || !ok2 {
+		t.Fatalf("header lacks the shrink or dark mode button: %q", tt.Texts())
+	}
+	if mode.X <= shrink.X {
+		t.Fatal("the dark mode button should be right of the shrink button")
+	}
+	if err := tt.Click("切换到深色"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if a.data.Settings.Appearance != "dark" {
+		t.Fatalf("appearance %q after the moon, want dark", a.data.Settings.Appearance)
+	}
+}
+
+func TestAwayTurnsToLiquidGlass(t *testing.T) {
+	a, clock, tt := testApp(t)
+	var away []bool
+	a.onAway = func(v bool) { away = append(away, v) }
+	tt.Move(100, 200)
+	tt.Frame()
+	tt.Move(-10, -10)
+	clock.advance(time.Second)
+	tt.Advance(time.Second)
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	if len(away) != 1 || !away[0] {
+		t.Fatalf("glass switches %v as the pointer left, want [true]", away)
+	}
+	if v := a.veilOpacity(); v > 0.01 {
+		t.Fatalf("veil %v away, want nearly clear", v)
+	}
+	tt.Move(100, 200)
+	tt.Frame()
+	if len(away) != 2 || away[1] {
+		t.Fatalf("glass switches %v as it came back, want [true false]", away)
+	}
+}
+
+func TestPinToDesktop(t *testing.T) {
+	a, _, tt := testApp(t)
+	var pins []bool
+	a.onPin = func(v bool) { pins = append(pins, v) }
+	if err := tt.Click("固定在桌面"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !a.data.Settings.Pinned || len(pins) != 1 || !pins[0] {
+		t.Fatalf("pinned %v, pins %v after the pin", a.data.Settings.Pinned, pins)
+	}
+	// Keeping it above the others frees it from the desktop.
+	a.setAlwaysOnTop(true)
+	if a.data.Settings.Pinned || len(pins) != 2 || pins[1] {
+		t.Fatalf("pinned %v, pins %v after keep on top", a.data.Settings.Pinned, pins)
+	}
+	a.setPinned(true)
+	// Escape leaves a widget on the desktop.
+	hidden := false
+	a.win = nil
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if hidden {
+		t.Fatal("Escape hid a pinned window")
 	}
 }

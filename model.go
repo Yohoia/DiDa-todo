@@ -37,6 +37,9 @@ type Data struct {
 // Settings are the user's preferences.
 type Settings struct {
 	AlwaysOnTop bool `json:"alwaysOnTop"`
+	// Pinned keeps the window on the desktop as a widget: under every
+	// app, on every Space, where it was left, not moved or resized.
+	Pinned bool `json:"pinned,omitempty"`
 	// Shortcut is the global shortcut that shows and hides the window, as
 	// an accelerator ("Alt+Space"); empty for none.
 	Shortcut string `json:"shortcut"`
@@ -55,6 +58,19 @@ type Settings struct {
 	Transparency float64 `json:"transparency"`
 	// Scale is the size of the interface: "compact", "default" or "large".
 	Scale string `json:"scale"`
+	// Float is what DiDa shrinks to: "ball" or "icon".
+	Float string `json:"float"`
+	// FloatX and FloatY are where the floater was left, in screen
+	// coordinates; both 0 until it was moved.
+	FloatX int `json:"floatX,omitempty"`
+	FloatY int `json:"floatY,omitempty"`
+	// DimAway fades everything but the tasks while the pointer is away
+	// from the window, to DimLevel of its opacity.
+	DimAway  bool    `json:"dimAway"`
+	DimLevel float64 `json:"dimLevel"`
+	// dimSet tells an older file, which lacks DimAway, from one where it
+	// was turned off.
+	DimSet bool `json:"dimSet,omitempty"`
 }
 
 // fill sets what an older file lacks to its default.
@@ -82,6 +98,15 @@ func (s *Settings) fill() {
 	}
 	if s.Scale == "" {
 		s.Scale = d.Scale
+	}
+	if s.Float != floatIcon {
+		s.Float = floatBall
+	}
+	if !s.DimSet {
+		s.DimAway, s.DimSet = d.DimAway, true
+	}
+	if s.DimLevel < 0.1 || s.DimLevel > 0.9 {
+		s.DimLevel = d.DimLevel
 	}
 }
 
@@ -129,6 +154,10 @@ func defaultSettings() *Settings {
 		Glass:        "frosted",
 		Transparency: 0.6,
 		Scale:        "compact",
+		Float:        floatBall,
+		DimAway:      true,
+		DimLevel:     0.35,
+		DimSet:       true,
 	}
 }
 
@@ -212,6 +241,32 @@ func (d *Data) tasksIn(groupID string, s Status) []*Task {
 		}
 	}
 	return out
+}
+
+// leftToDo is how many tasks are left in 待办, not yet checked.
+func (d *Data) leftToDo() int {
+	n := 0
+	for _, t := range d.Tasks {
+		if t.Status == StatusTodo && !t.Done {
+			n++
+		}
+	}
+	return n
+}
+
+// progress is how many of the tasks in 待办 and 已完成 are done, of all of
+// them, for the floater's ring.
+func (d *Data) progress() (done, total int) {
+	for _, t := range d.Tasks {
+		switch {
+		case t.Status == StatusDone || (t.Status == StatusTodo && t.Done):
+			done++
+			total++
+		case t.Status == StatusTodo:
+			total++
+		}
+	}
+	return done, total
 }
 
 // settleDue moves the tasks whose delay ran out to the tab they belong in,
