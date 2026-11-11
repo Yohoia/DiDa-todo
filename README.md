@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/screenshots/accent-blue.png" width="300" alt="DiDa with the blue theme, showing the date in the title bar">
+<img src="docs/app-icon.png" width="128" alt="DiDa's icon: a faceted D on a pane of frosted glass">
 
 # DiDa
 
@@ -16,9 +16,9 @@ Built with Go and the native UI of [MyGo](https://github.com/egoist/mygo): no we
 
 ## Screenshots
 
-| To-do | Theme color | Settings |
-|:---:|:---:|:---:|
-| <img src="docs/screenshots/list.png" width="240" alt="The to-do list"> | <img src="docs/screenshots/accent-purple.png" width="240" alt="The purple theme"> | <img src="docs/screenshots/settings.png" width="240" alt="The settings page"> |
+| To-do | Blue, with the date | Purple | Settings |
+|:---:|:---:|:---:|:---:|
+| <img src="docs/screenshots/list.png" width="200" alt="The to-do list"> | <img src="docs/screenshots/accent-blue.png" width="200" alt="The blue theme, with the date in the title bar"> | <img src="docs/screenshots/accent-purple.png" width="200" alt="The purple theme"> | <img src="docs/screenshots/settings.png" width="200" alt="The settings page"> |
 
 > These pictures come from DiDa's view tests, over a stand-in backdrop. In the app, macOS draws the window's glass with whatever is on your desktop behind it.
 
@@ -120,6 +120,17 @@ DiDa writes it in the background as you make changes, atomically, through a temp
 | `i18n.go` | Every string in Chinese and English, and the title bar's date |
 | `store.go` | Saving to and loading from the JSON file |
 | `*_test.go` | View tests run without a window, and the screenshots |
+
+## Icons
+
+DiDa's icons come from its [Figma icon library](https://www.figma.com/design/bdjihXi7NZpCgdDWDiWtIq):
+
+| File | Use |
+|---|---|
+| `resources/icon.png` | The app icon, 1024×1024, from which `mygo build` makes the `.icns` |
+| `assets/tray-template.png` | The menu bar icon: a 36×36 black template that macOS tints |
+| `assets/logo-mark.svg` | The faceted D as a single-color vector |
+| `design/icons/` | The sources: the Dock icon's vector master, the menu bar SVG and an `.icns` |
 
 ## Credits
 

@@ -3,18 +3,21 @@
 package main
 
 import (
-	"bytes"
-	"image"
-	"image/color"
-	"image/png"
+	_ "embed"
 	"log"
-	"math"
 	"path/filepath"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
+
+// trayIcon is DiDa's faceted D for the menu bar, from the Figma icon
+// library: black on transparent, 36×36 pixels for 18 points on Retina, a
+// template that macOS tints for light and dark menu bars.
+//
+//go:embed assets/tray-template.png
+var trayIcon []byte
 
 const (
 	windowW = 380
@@ -194,7 +197,7 @@ func (a *app) setupTray() {
 
 	tray, err := mygo.NewTray(mygo.TrayOptions{
 		ID:             "dida",
-		Icon:           trayIcon(),
+		Icon:           trayIcon,
 		IconIsTemplate: true,
 		ToolTip:        "DiDa",
 	})
@@ -311,41 +314,4 @@ func (a *app) registerNewShortcut(acc string) {
 	a.data.Settings.Shortcut = acc
 	a.syncTrayMenu()
 	a.save()
-}
-
-// trayIcon draws a checked box, black on transparent for macOS to tint,
-// at 36×36 pixels for an 18-point icon on Retina menu bars.
-func trayIcon() []byte {
-	const n = 36
-	img := image.NewNRGBA(image.Rect(0, 0, n, n))
-	// Signed distance to a rounded square's outline, and to the check.
-	box := func(x, y float64) float64 {
-		const c, half, r = 18.0, 13.0, 5.0
-		dx := math.Abs(x-c) - (half - r)
-		dy := math.Abs(y-c) - (half - r)
-		out := math.Hypot(math.Max(dx, 0), math.Max(dy, 0)) + math.Min(math.Max(dx, dy), 0) - r
-		return math.Abs(out) - 1.6
-	}
-	seg := func(x, y, ax, ay, bx, by float64) float64 {
-		px, py := x-ax, y-ay
-		vx, vy := bx-ax, by-ay
-		t := math.Max(0, math.Min(1, (px*vx+py*vy)/(vx*vx+vy*vy)))
-		return math.Hypot(px-vx*t, py-vy*t)
-	}
-	check := func(x, y float64) float64 {
-		return math.Min(seg(x, y, 11.5, 18.5, 16, 23), seg(x, y, 16, 23, 25, 12.5)) - 1.9
-	}
-	for y := range n {
-		for x := range n {
-			fx, fy := float64(x)+0.5, float64(y)+0.5
-			d := math.Min(box(fx, fy), check(fx, fy))
-			alpha := math.Max(0, math.Min(1, 0.5-d))
-			if alpha > 0 {
-				img.SetNRGBA(x, y, color.NRGBA{A: uint8(alpha * 255)})
-			}
-		}
-	}
-	var b bytes.Buffer
-	_ = png.Encode(&b, img)
-	return b.Bytes()
 }
