@@ -1,0 +1,876 @@
+package main
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	swipeActionW = 60 // the width of each action a swipe reveals
+	swipeIdle    = 160 * time.Millisecond
+)
+
+var (
+	rowMotion = ui.ElementTransition{
+		Animation: &ui.Snappy,
+		Enter:     &ui.Motion{Collapse: true},
+		Exit:      &ui.Motion{Collapse: true},
+	}
+	composerMotion = ui.ElementTransition{
+		Animation: &ui.Snappy,
+		Enter:     &ui.Motion{Y: 18},
+		Exit:      &ui.Motion{Y: 18},
+	}
+	pageMotion = ui.ElementTransition{
+		Animation:  &ui.Snappy,
+		Enter:      &ui.Motion{X: 24},
+		Exit:       &ui.Motion{X: -24},
+		AfterExits: true,
+	}
+)
+
+// swipeAction is a button a task's row shows as it is swiped left.
+type swipeAction struct {
+	label string
+	color ui.Color
+	run   func(c *ui.Context)
+}
+
+func (a *app) view(c *ui.Context) {
+	base := c.Theme()
+	s := a.data.Settings
+	ac := accentByName(s.Accent)
+	a.pal = paletteFor(base.Dark, ac, s.Transparency)
+	a.m = metricsFor(s.Scale)
+	p := a.pal
+	t := *base
+	t.Accent = p.accent
+	t.AccentText = p.accentText
+	t.Focus = p.accent.Alpha(0.5)
+	t.Selection = p.accent.Alpha(0.25)
+	t.Text = p.text
+	t.TextMuted = p.muted
+	t.FontSize = a.m.task
+	t.Font = textFamily
+	c.SetTheme(&t)
+
+	// The veil over the glass sets how much of the desktop shows through.
+	if c.Vibrancy() {
+		c.Root().Background(p.tint)
+	} else {
+		solid := p.tint
+		solid.A = 255
+		c.Root().Background(solid)
+	}
+	if a.notice != "" {
+		c.Toast(a.notice)
+		a.notice = ""
+	}
+	a.shortcuts(c)
+
+	if a.tab != a.lastTab {
+		a.lastTab = a.tab
+		a.resetSwipes()
+		if a.edit.key != "" {
+			a.finishEdit(true)
+		}
+	}
+
+	ui.Column(c.Key("main")).Fill().Padding(8, 14, 3, 14).Children(func() {
+		a.header(c)
+		ui.Box(c.Key("pages")).FillWidth().Grow(1).Basis(0).Children(func() {
+			page := ui.Column(c.Key(a.page)).Absolute().Top(0).Left(0).Right(0).Bottom(0).Transition(pageMotion)
+			page.Children(func() {
+				if a.page == pageSettings {
+					a.settingsView(c)
+					return
+				}
+				a.tabs(c)
+				a.list(c)
+				if a.composerOpen {
+					a.composer(c)
+				}
+				a.handle(c)
+			})
+		})
+	})
+	a.burstLayer(c)
+
+	for len(a.deferred) > 0 {
+		fns := a.deferred
+		a.deferred = nil
+		for _, fn := range fns {
+			fn()
+		}
+		c.Invalidate()
+	}
+}
+
+// shortcuts are the window's keys.
+func (a *app) shortcuts(c *ui.Context) {
+	if c.Shortcut(ui.Cmd, ui.KeyComma) {
+		a.togglePage()
+	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyP) {
+		a.setAlwaysOnTop(!a.data.Settings.AlwaysOnTop)
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyW) {
+		a.hideWindow()
+	}
+	if a.page == pageSettings {
+		if c.Shortcut(0, ui.KeyEscape) {
+			a.page = pageList
+		}
+		return
+	}
+	if c.Shortcut(ui.Cmd, ui.KeyN) {
+		a.openComposer("")
+	}
+	if c.Shortcut(ui.Cmd|ui.Shift, ui.KeyN) {
+		a.later(func() { a.newGroup() })
+	}
+	for i, k := range []ui.Key{ui.Key1, ui.Key2, ui.Key3, ui.Key4} {
+		if c.Shortcut(ui.Cmd, k) {
+			a.setTab(i)
+		}
+	}
+	if c.Shortcut(0, ui.KeyEscape) {
+		switch {
+		case a.edit.key != "":
+			a.finishEdit(false)
+		case a.composerOpen:
+			a.closeComposer()
+		case a.anySwiped():
+			a.resetSwipes()
+		default:
+			a.hideWindow()
+		}
+	}
+}
+
+func (a *app) togglePage() {
+	if a.page == pageSettings {
+		a.page = pageList
+		return
+	}
+	if a.edit.key != "" {
+		a.finishEdit(true)
+	}
+	a.resetSwipes()
+	a.page = pageSettings
+}
+
+func (a *app) anySwiped() bool {
+	for _, p := range a.swipes {
+		if p.X != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- header and tabs ----
+
+func (a *app) header(c *ui.Context) {
+	p := a.pal
+	ui.Box(c.Key("header")).FillWidth().Height(a.m.headerH).Center().DragWindow().Children(func() {
+		if a.page == pageSettings {
+			ui.Text(c, a.tr("settings")).FontSize(a.m.group + 2).FontWeight(600).TextColor(p.text)
+		} else if a.data.Settings.Title == "clock" {
+			a.titleClock(c)
+		} else {
+			ui.Text(c, "DiDa").Font(titleFamily).FontSize(a.m.title).TextColor(p.title).LineHeight(1.1)
+		}
+
+		// Left: back from the settings, or the pin.
+		ui.Row(c.Key("left")).Absolute().Top(0).Bottom(0).Left(-4).AlignItems(ui.Center).Children(func() {
+			if a.page == pageSettings {
+				back := a.iconButton(c, "back", iconBack, a.tr("back"), true)
+				if back.Clicked() {
+					a.page = pageList
+				}
+				return
+			}
+			on := a.data.Settings.AlwaysOnTop
+			tip := a.tr("pin.off")
+			if on {
+				tip = a.tr("pin.on")
+			}
+			pin := a.iconButton(c, "pin", iconPin, a.tr("pin"), on).Tooltip(tip)
+			if pin.Clicked() {
+				a.setAlwaysOnTop(!on)
+			}
+		})
+		// Right: the settings.
+		ui.Row(c.Key("right")).Absolute().Top(0).Bottom(0).Right(-4).AlignItems(ui.Center).Children(func() {
+			gear := a.iconButton(c, "gear", iconGear, a.tr("settings"), a.page == pageSettings).Tooltip(a.tr("settings.open"))
+			if gear.Clicked() {
+				a.togglePage()
+			}
+		})
+	})
+}
+
+// iconButton is a small borderless button showing an icon, strong while
+// active.
+func (a *app) iconButton(c *ui.Context, key string, icon *ui.SVG, label string, active bool) ui.Element {
+	p := a.pal
+	b := ui.ButtonBase(c.Key(key)).Size(26, 26).Radius(8).Center().Label(label)
+	col := p.faint
+	if active {
+		col = p.muted
+	}
+	if b.Hovered() {
+		b.Background(p.chip)
+		col = p.text
+	}
+	b.Children(func() {
+		ic := ui.Icon(c, icon).FontSize(15).TextColor(col)
+		if key == "pin" && !active {
+			ic.Rotate(45)
+		}
+	})
+	return b
+}
+
+func (a *app) tabs(c *ui.Context) {
+	p := a.pal
+	seg := ui.SegmentedBase(c.Key("tabs"), &a.tab, len(tabKeys))
+	track := seg.Track.Margin(2, 0, 8, 0).Padding(3).Radius(10).Background(p.track).Label(a.tr("tabs"))
+	w := track.Bounds().W
+	track.Children(func() {
+		if w > 0 {
+			segW := (w - 6) / float32(len(tabKeys))
+			x := track.AnimateTo("pill", 3+segW*float32(a.tab), ui.Snappy)
+			ui.Box(c.Key("pill")).Absolute().Top(3).Bottom(3).Left(x).Width(segW).Radius(7).
+				Background(p.segSel).Shadow(0, 1, 3, 0, p.segShadow).ZIndex(-1).PassThrough()
+		}
+		for i, key := range tabKeys {
+			label := a.tr(key)
+			s := seg.Segment(i).Grow(1).Basis(0).Padding(5, 0).Radius(7).Center().Label(label)
+			s.Children(func() {
+				txt := ui.Text(c, label).FontSize(a.m.tab).SingleLine()
+				if i == a.tab {
+					txt.FontWeight(600).TextColor(p.text)
+				} else {
+					txt.TextColor(p.muted)
+				}
+			})
+		}
+	})
+}
+
+// ---- the list ----
+
+func (a *app) list(c *ui.Context) {
+	status := tabStatuses[a.tab]
+	scroll := ui.Scroll(c.Key(fmt.Sprint("list", a.tab))).Grow(1).Basis(0).Scrollbars(false)
+	scroll.Children(func() {
+		ui.Column(c.Key("groups")).FillWidth().Padding(0, 0, 10, 0).Children(func() {
+			shown := 0
+			for _, g := range a.data.Groups {
+				tasks := a.data.tasksIn(g.ID, status)
+				if len(tasks) == 0 && status != StatusTodo {
+					continue
+				}
+				shown++
+				a.group(c, g, tasks, status)
+			}
+			if shown == 0 {
+				a.emptyState(c, status)
+			}
+		})
+	})
+}
+
+func (a *app) emptyState(c *ui.Context, s Status) {
+	key := map[Status]string{
+		StatusTodo:     "empty.todo",
+		StatusPaused:   "empty.paused",
+		StatusDone:     "empty.done",
+		StatusCanceled: "empty.canceled",
+	}[s]
+	ui.Box(c.Key("empty")).FillWidth().Padding(44, 0).Center().Children(func() {
+		ui.Text(c, a.tr(key)).FontSize(a.m.small).TextColor(a.pal.faint)
+	})
+}
+
+func (a *app) group(c *ui.Context, g *Group, tasks []*Task, status Status) {
+	p := a.pal
+	m := a.m
+	ui.Column(c.Key(g.ID)).FillWidth().Margin(2, 0, 4, 0).Children(func() {
+		head := ui.Row(c.Key("head")).Padding(5, 2).Gap(5).Radius(8).AlignItems(ui.Center)
+		hovered := head.Hovered()
+		head.ContextMenu(func(menu *ui.Menu) {
+			if menu.Item(a.tr("group.add")).Chosen() {
+				a.composerGroup = g.ID
+				a.openComposer("")
+			}
+			if menu.Item(a.tr("rename")).Chosen() {
+				a.startGroupEdit(g)
+			}
+			if menu.Item(a.tr("group.new")).Chosen() {
+				a.later(func() { a.newGroup() })
+			}
+			menu.Separator()
+			if menu.Item(a.tr("group.delete")).Chosen() {
+				a.later(func() {
+					undo := a.deleteGroup(g)
+					c.ToastAction(a.tr("group.deleted", g.Name), a.tr("undo"), undo)
+				})
+			}
+		})
+		if a.edit.key != "g:"+g.ID {
+			if head.Clicked() {
+				g.Collapsed = !g.Collapsed
+				a.save()
+			}
+			if head.DoubleClicked() {
+				// The two clicks folded it and back: rename it instead.
+				a.startGroupEdit(g)
+			}
+		}
+		head.Children(func() {
+			chev := ui.Icon(c, iconChevron).FontSize(m.small).TextColor(p.faint)
+			target := float32(0)
+			if g.Collapsed {
+				target = -90
+			}
+			chev.Rotate(chev.AnimateTo("rot", target, ui.Snappy))
+
+			if a.edit.key == "g:"+g.ID {
+				a.editor(c, m.group, 600).Grow(1)
+			} else {
+				ui.Text(c, g.Name).FontSize(m.group).FontWeight(600).TextColor(p.text).SingleLine()
+				if g.Collapsed && len(tasks) > 0 {
+					ui.Textf(c, "%d", len(tasks)).FontSize(m.small).TextColor(p.faint)
+				}
+				ui.Spacer(c)
+				add := ui.ButtonBase(c.Key("add")).Size(20, 20).Radius(6).Center().Label(a.tr("group.add"))
+				if !hovered {
+					add.Opacity(0).IgnoreInput(true)
+				} else if add.Hovered() {
+					add.Background(p.chip)
+				}
+				add.Children(func() { ui.Icon(c, iconPlus).FontSize(12).TextColor(p.muted) })
+				if add.Clicked() {
+					a.composerGroup = g.ID
+					a.openComposer("")
+				}
+			}
+		})
+
+		if g.Collapsed {
+			return
+		}
+		ui.Column(c.Key("tasks")).FillWidth().Children(func() {
+			if len(tasks) == 0 {
+				ui.Box(c.Key("none")).Padding(3, 0, 3, m.subIndent).Children(func() {
+					ui.Text(c, a.tr("group.none")).FontSize(m.small).TextColor(p.faint)
+				})
+			}
+			for _, task := range tasks {
+				a.taskBlock(c, task, status)
+			}
+		})
+	})
+}
+
+// ---- a task and its subtasks ----
+
+func (a *app) taskBlock(c *ui.Context, t *Task, status Status) {
+	ui.Column(c.Key(t.ID)).FillWidth().Transition(rowMotion).Children(func() {
+		a.taskRow(c, t, status)
+		if len(t.Subtasks) > 0 && !t.Collapsed {
+			ui.Column(c.Key("subs")).FillWidth().Children(func() {
+				for _, s := range t.Subtasks {
+					a.subtaskRow(c, t, s)
+				}
+			})
+		}
+	})
+}
+
+func (a *app) swipeActions(t *Task, status Status) []swipeAction {
+	p := a.pal
+	del := swipeAction{a.tr("delete"), p.red, func(c *ui.Context) {
+		undo := a.deleteTask(t)
+		c.ToastAction(a.tr("task.deleted", t.Title), a.tr("undo"), undo)
+	}}
+	restore := swipeAction{a.tr("task.restore"), p.blue, func(*ui.Context) { a.moveTask(t, StatusTodo) }}
+	cancel := swipeAction{a.tr("task.cancel"), p.red, func(*ui.Context) { a.moveTask(t, StatusCanceled) }}
+	switch status {
+	case StatusPaused:
+		return []swipeAction{restore, cancel}
+	case StatusDone, StatusCanceled:
+		return []swipeAction{restore, del}
+	}
+	return []swipeAction{{a.tr("task.pause"), p.amber, func(*ui.Context) { a.moveTask(t, StatusPaused) }}, cancel}
+}
+
+func (a *app) taskRow(c *ui.Context, t *Task, status Status) {
+	p := a.pal
+	m := a.m
+	actions := a.swipeActions(t, status)
+	width := float32(len(actions)) * swipeActionW
+	off := a.swipeOffset(t.ID)
+	editing := a.edit.key == "t:"+t.ID
+
+	// A trackpad swipe that stopped without a fling settles here.
+	if at, ok := a.swipeAt[t.ID]; ok {
+		if idle := a.now().Sub(at); idle >= swipeIdle {
+			delete(a.swipeAt, t.ID)
+			a.snapSwipe(off, width)
+		} else {
+			c.After(swipeIdle - idle + 10*time.Millisecond)
+		}
+	}
+
+	ui.Box(c.Key("swipe")).FillWidth().Radius(8).Clip().Children(func() {
+		row := ui.Row(c.Key("row")).FillWidth().Padding(m.rowPadY, 6).Gap(m.gap).Radius(8).AlignItems(ui.Center)
+		if !editing {
+			row.Draggable(off, ui.DraggableOptions{
+				Axis:   ui.Horizontal,
+				Bounds: &ui.Rect{X: -width, W: width},
+				Snap: func(pt ui.Point) ui.Point {
+					if pt.X < -width*0.45 {
+						return ui.Point{X: -width}
+					}
+					return ui.Point{}
+				},
+			})
+			row.HandleInput(func(ev ui.InputEvent) bool { return a.swipeScroll(t.ID, off, width, ev) })
+		}
+		if row.Dragging() {
+			a.claimSwipe(t.ID)
+		}
+		reveal := max(-row.DragOffset().X, 0)
+		if row.Hovered() && reveal == 0 && !editing {
+			row.Background(p.rowHover)
+		}
+		row.Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
+		if row.Clicked() && off.X != 0 {
+			*off = ui.Point{}
+		}
+		if row.DoubleClicked() && !editing {
+			a.startTaskEdit(t)
+		}
+		row.ContextMenu(func(menu *ui.Menu) { a.taskMenu(c, menu, t, status) })
+
+		row.Children(func() {
+			a.checkbox(c, t.Done, func(r ui.Rect) {
+				if !t.Done {
+					a.spawnBurst(r)
+				}
+				a.toggleTask(t)
+			})
+			if editing {
+				a.editor(c, m.task, 400).Grow(1)
+			} else {
+				title := ui.Text(c, t.Title).FontSize(m.task).Grow(1).Shrink(1)
+				switch {
+				case t.Done:
+					title.TextColor(p.faint).Strikethrough().DecorationColor(p.faint)
+				case status == StatusCanceled:
+					title.TextColor(p.muted)
+				default:
+					title.TextColor(p.text)
+				}
+			}
+			if n := len(t.Subtasks); n > 0 {
+				prog := ui.ButtonBase(c.Key("prog")).Padding(2, 4).Gap(3).Radius(6).AlignItems(ui.Center).
+					Label(a.tr("subs.toggle")).Shrink(0)
+				if prog.Hovered() {
+					prog.Background(p.chip)
+				}
+				prog.Children(func() {
+					col := p.faint
+					if t.doneCount() == n {
+						col = p.accent
+					}
+					ui.Textf(c, "%d/%d", t.doneCount(), n).FontSize(m.small).TextColor(col)
+					chev := ui.Icon(c, iconChevron).FontSize(m.small - 1).TextColor(p.faint)
+					target := float32(0)
+					if t.Collapsed {
+						target = -90
+					}
+					chev.Rotate(chev.AnimateTo("rot", target, ui.Snappy))
+				})
+				if prog.Clicked() {
+					t.Collapsed = !t.Collapsed
+					a.save()
+				}
+			}
+			a.removeButton(c, func() {
+				a.later(func() {
+					undo := a.deleteTask(t)
+					c.ToastAction(a.tr("task.deleted", t.Title), a.tr("undo"), undo)
+				})
+			})
+		})
+
+		// The actions under the row, revealed as it slides left.
+		if reveal > 0 {
+			ui.Box(c.Key("actions")).Absolute().Top(0).Bottom(0).Right(0).Width(reveal).ZIndex(-1).ClipX().Children(func() {
+				ui.Row(c).Absolute().Top(0).Bottom(0).Right(0).Width(width).Children(func() {
+					for i, act := range actions {
+						b := ui.ButtonBase(c.Key(i)).Width(swipeActionW).FillHeight().Center().
+							Background(act.color).Label(act.label)
+						b.Children(func() {
+							ui.Text(c, act.label).FontSize(m.small + 0.5).FontWeight(600).TextColor(p.actionText)
+						})
+						if b.Clicked() {
+							a.later(func() { act.run(c) })
+						}
+					}
+				})
+			})
+		}
+	})
+}
+
+// swipeScroll slides a row as two fingers swipe sideways on a trackpad.
+func (a *app) swipeScroll(id string, off *ui.Point, width float32, ev ui.InputEvent) bool {
+	if ev.Kind != ui.InputScroll || !ev.Precise {
+		return false
+	}
+	_, active := a.swipeAt[id]
+	if ev.Momentum {
+		if active {
+			// The fingers left the trackpad: settle now, and take the
+			// rest of the fling.
+			delete(a.swipeAt, id)
+			a.snapSwipe(off, width)
+			return true
+		}
+		return false
+	}
+	if !active && (abs(ev.DX) <= abs(ev.DY) || ev.DX == 0) {
+		return false // scrolling the list
+	}
+	a.claimSwipe(id)
+	off.X = clamp(off.X-ev.DX, -width-24, 0)
+	a.swipeAt[id] = a.now()
+	return true
+}
+
+func (a *app) snapSwipe(off *ui.Point, width float32) {
+	if off.X < -width*0.4 {
+		off.X = -width
+	} else {
+		off.X = 0
+	}
+}
+
+// claimSwipe closes the other rows as one starts to slide.
+func (a *app) claimSwipe(id string) {
+	if a.swipeOwner == id {
+		return
+	}
+	a.swipeOwner = id
+	for other, p := range a.swipes {
+		if other != id {
+			*p = ui.Point{}
+			delete(a.swipeAt, other)
+		}
+	}
+}
+
+func (a *app) taskMenu(c *ui.Context, menu *ui.Menu, t *Task, status Status) {
+	if menu.Item(a.tr("task.addSub")).Chosen() {
+		a.openComposer(t.ID)
+	}
+	if menu.Item(a.tr("rename")).Chosen() {
+		a.startTaskEdit(t)
+	}
+	if len(a.data.Groups) > 1 {
+		menu.Submenu(a.tr("task.moveGroup"), func(sub *ui.Menu) {
+			for _, g := range a.data.Groups {
+				if sub.Item(g.Name).Radio(g.ID == t.GroupID).Chosen() && g.ID != t.GroupID {
+					a.later(func() { a.moveToGroup(t, g) })
+				}
+			}
+		})
+	}
+	menu.Separator()
+	if status != StatusTodo && menu.Item(a.tr("task.backToTodo")).Chosen() {
+		a.later(func() { a.moveTask(t, StatusTodo) })
+	}
+	if status != StatusPaused && status != StatusDone && menu.Item(a.tr("task.pause")).Chosen() {
+		a.later(func() { a.moveTask(t, StatusPaused) })
+	}
+	if status != StatusCanceled && menu.Item(a.tr("task.cancel")).Chosen() {
+		a.later(func() { a.moveTask(t, StatusCanceled) })
+	}
+	menu.Separator()
+	if menu.Item(a.tr("delete")).Chosen() {
+		a.later(func() {
+			undo := a.deleteTask(t)
+			c.ToastAction(a.tr("task.deleted", t.Title), a.tr("undo"), undo)
+		})
+	}
+}
+
+func (a *app) subtaskRow(c *ui.Context, t *Task, s *Subtask) {
+	p := a.pal
+	m := a.m
+	editing := a.edit.key == "s:"+t.ID+":"+s.ID
+	row := ui.Row(c.Key(s.ID)).FillWidth().Padding(m.rowPadY-0.5, 6, m.rowPadY-0.5, 6+m.subIndent).Gap(m.gap).Radius(8).
+		AlignItems(ui.Center).Transition(rowMotion)
+	if row.Hovered() && !editing {
+		row.Background(p.rowHover)
+	}
+	if row.DoubleClicked() && !editing {
+		a.startSubtaskEdit(t, s)
+	}
+	row.ContextMenu(func(menu *ui.Menu) {
+		if menu.Item(a.tr("rename")).Chosen() {
+			a.startSubtaskEdit(t, s)
+		}
+		if menu.Item(a.tr("task.addSub")).Chosen() {
+			a.openComposer(t.ID)
+		}
+		menu.Separator()
+		if menu.Item(a.tr("delete")).Chosen() {
+			a.later(func() {
+				undo := a.deleteSubtask(t, s)
+				c.ToastAction(a.tr("task.deleted", s.Title), a.tr("undo"), undo)
+			})
+		}
+	})
+	row.Children(func() {
+		a.checkbox(c, s.Done, func(r ui.Rect) {
+			if !s.Done {
+				a.spawnBurst(r)
+			}
+			a.toggleSubtask(t, s)
+		})
+		if editing {
+			a.editor(c, m.sub, 400).Grow(1)
+		} else {
+			title := ui.Text(c, s.Title).FontSize(m.sub).Grow(1).Shrink(1)
+			if s.Done {
+				title.TextColor(p.faint).Strikethrough().DecorationColor(p.faint)
+			} else {
+				title.TextColor(p.text)
+			}
+		}
+		a.removeButton(c, func() {
+			a.later(func() {
+				undo := a.deleteSubtask(t, s)
+				c.ToastAction(a.tr("task.deleted", s.Title), a.tr("undo"), undo)
+			})
+		})
+	})
+}
+
+// checkbox draws DiDa's check box, filled with the accent once checked;
+// toggle gets its bounds, for the burst.
+func (a *app) checkbox(c *ui.Context, done bool, toggle func(r ui.Rect)) {
+	p := a.pal
+	size := a.m.check
+	b := ui.ButtonBase(c.Key("check")).Size(size, size).Radius(size * 0.3).Center().Label(a.tr("check")).Shrink(0)
+	if done {
+		b.Background(p.accent).Border(1.5, p.accent)
+	} else {
+		b.Background(p.checkBg).Border(1.5, p.checkBorder)
+		if b.Hovered() {
+			b.Border(1.5, p.accent.Alpha(0.7))
+		}
+	}
+	b.Transition(ui.ElementTransition{Colors: true, Duration: 140 * time.Millisecond})
+	scale := float32(1)
+	if b.Pressed() {
+		scale = 0.86
+	}
+	b.AnimatePose(ui.Pose{Scale: scale}, ui.Snappy)
+	b.Children(func() {
+		if done {
+			ui.Icon(c, iconCheck).FontSize(size * 0.68).TextColor(p.accentText).
+				Transition(ui.ElementTransition{Animation: &ui.Bouncy, Enter: &ui.Motion{Scale: 0.3}})
+		}
+	})
+	if b.Clicked() {
+		toggle(b.Bounds())
+	}
+}
+
+func (a *app) removeButton(c *ui.Context, remove func()) {
+	p := a.pal
+	b := ui.ButtonBase(c.Key("remove")).Size(20, 20).Radius(6).Center().Label(a.tr("delete")).Shrink(0)
+	col := p.faint.Alpha(0.8)
+	if b.Hovered() {
+		col = p.text
+		b.Background(p.chip)
+	}
+	b.Children(func() { ui.Icon(c, iconX).FontSize(12).TextColor(col) })
+	if b.Clicked() {
+		remove()
+	}
+}
+
+// editor is the text input renaming a task, a subtask or a group in place.
+func (a *app) editor(c *ui.Context, size float32, weight int) ui.Element {
+	in := ui.TextInputBase(c.Key("edit"), &a.edit.draft).Bind(&a.edit.handle).
+		FontSize(size).FontWeight(weight).TextColor(a.pal.text).CaretColor(a.pal.accent).Label(a.tr("name"))
+	if !a.edit.requested {
+		a.edit.requested = true
+		a.edit.handle.Focus(c)
+	}
+	switch {
+	case in.Shortcut(0, ui.KeyEscape):
+		a.later(func() { a.finishEdit(false) })
+	case in.Submitted():
+		a.later(func() { a.finishEdit(true) })
+	case a.edit.handle.Focused(c):
+		a.edit.focused = true
+	case a.edit.focused:
+		// The focus went elsewhere: keep what was typed, as Finder does.
+		a.later(func() { a.finishEdit(true) })
+	}
+	return in
+}
+
+// ---- the composer and its handle ----
+
+func (a *app) composer(c *ui.Context) {
+	p := a.pal
+	m := a.m
+	parent := a.data.task(a.composerParent)
+	box := ui.Row(c.Key("composer")).FillWidth().Margin(6, 0, 2, 0).Padding(4, 4, 4, 12).Gap(6).
+		Radius(12).Background(p.composerBg).Border(1, p.composerBorder).AlignItems(ui.Center).
+		Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(composerMotion)
+	box.Children(func() {
+		placeholder := a.tr("composer.placeholder")
+		if parent != nil {
+			placeholder = a.tr("composer.subPlaceholder", parent.Title)
+		}
+		in := ui.TextInputBase(c.Key("draft"), &a.draft).Bind(&a.draftHandle).Grow(1).Shrink(1).
+			FontSize(m.task).TextColor(p.text).CaretColor(p.accent).Placeholder(placeholder).Label(a.tr("composer.label"))
+		if a.focusDraft {
+			a.focusDraft = false
+			a.draftHandle.Focus(c)
+		}
+		if in.Submitted() {
+			a.submitDraft()
+		}
+		if in.Shortcut(0, ui.KeyEscape) {
+			a.closeComposer()
+		}
+
+		chip := ui.ButtonBase(c.Key("group")).Padding(4, 7, 4, 9).Gap(4).Radius(8).AlignItems(ui.Center).Shrink(0)
+		if chip.Hovered() {
+			chip.Background(p.chipHover)
+		} else {
+			chip.Background(p.chip)
+		}
+		if parent != nil {
+			chip.Label(a.tr("composer.toTask"))
+			chip.Children(func() {
+				ui.Text(c, a.tr("composer.sub")).FontSize(m.small).TextColor(p.text)
+				ui.Icon(c, iconX).FontSize(m.small - 1).TextColor(p.muted)
+			})
+			if chip.Clicked() {
+				a.composerParent = ""
+				a.focusDraft = true
+			}
+		} else {
+			name := a.tr("group.default")
+			if g := a.data.group(a.composerGroup); g != nil {
+				name = g.Name
+			} else if len(a.data.Groups) > 0 {
+				name = a.data.Groups[0].Name
+			}
+			chip.Label(a.tr("composer.group", name))
+			chip.Children(func() {
+				ui.Text(c, name).FontSize(m.small).TextColor(p.text).SingleLine().MaxWidth(90)
+				ui.Icon(c, iconChevron).FontSize(m.small - 1).TextColor(p.muted)
+			})
+			chip.Menu(func(menu *ui.Menu) {
+				for _, g := range a.data.Groups {
+					if menu.Item(g.Name).Radio(g.ID == a.composerGroup).Chosen() {
+						a.composerGroup = g.ID
+						a.focusDraft = true
+					}
+				}
+				menu.Separator()
+				if menu.Item(a.tr("group.newMenu")).Chosen() {
+					a.later(func() {
+						g := a.newGroup()
+						a.composerGroup = g.ID
+					})
+				}
+			})
+		}
+
+		add := ui.ButtonBase(c.Key("add")).Size(28, 28).Radius(8).Center().Label(a.tr("composer.add")).Shrink(0)
+		col := p.muted
+		if a.draft != "" {
+			add.Background(p.accent)
+			col = p.accentText
+		} else if add.Hovered() {
+			add.Background(p.chip)
+		}
+		add.Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
+		add.Children(func() { ui.Icon(c, iconPlus).FontSize(16).TextColor(col) })
+		if add.Clicked() {
+			a.submitDraft()
+			a.focusDraft = true
+		}
+	})
+}
+
+// handle is the grabber at the bottom: a click, or a pull up, opens the
+// composer, and a click, or a pull down, closes it.
+func (a *app) handle(c *ui.Context) {
+	p := a.pal
+	label := a.tr("handle.open")
+	if a.composerOpen {
+		label = a.tr("handle.close")
+	}
+	h := ui.ButtonBase(c.Key("handle")).FillWidth().Height(16).Center().Cursor(ui.CursorPointer).
+		FocusRing(false).Label(label)
+	if _, dy, ok := h.Dragged(); ok {
+		a.handleDY += dy
+	}
+	clicked := h.Clicked()
+	switch {
+	case clicked && abs(a.handleDY) < 6:
+		a.handleDY = 0
+		if a.composerOpen {
+			a.closeComposer()
+		} else {
+			a.openComposer("")
+		}
+	case !h.Pressed() && a.handleDY != 0:
+		if a.handleDY < -10 {
+			a.openComposer("")
+		} else if a.handleDY > 10 {
+			a.closeComposer()
+		}
+		a.handleDY = 0
+	}
+	col := p.handle
+	if h.Hovered() || h.Pressed() {
+		col = p.handleHover
+	}
+	pull := float32(0)
+	if h.Pressed() {
+		pull = clamp(a.handleDY*0.35, -8, 8)
+	}
+	h.Children(func() {
+		bar := ui.Box(c.Key("bar")).Size(36, 4).Radius(2).Background(col)
+		bar.Translate(0, bar.AnimateTo("pull", pull, ui.Snappy))
+	})
+}
+
+func abs(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func clamp(v, lo, hi float32) float32 { return max(lo, min(v, hi)) }

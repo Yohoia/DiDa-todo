@@ -1,0 +1,159 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Languages DiDa is written in.
+const (
+	langZh = "zh"
+	langEn = "en"
+)
+
+// strs holds every string DiDa shows, in Chinese and in English.
+var strs = map[string][2]string{
+	"tab.todo":     {"待办", "To-do"},
+	"tab.paused":   {"暂缓", "Later"},
+	"tab.done":     {"已完成", "Done"},
+	"tab.canceled": {"已取消", "Canceled"},
+	"tabs":         {"状态", "Status"},
+
+	"empty.todo":     {"还没有待办，点下方把手添加一个", "Nothing to do. Click the handle below to add a task."},
+	"empty.paused":   {"没有暂缓的事项", "Nothing put off"},
+	"empty.done":     {"完成的事项会出现在这里", "Finished tasks show up here"},
+	"empty.canceled": {"没有取消的事项", "Nothing canceled"},
+	"group.none":     {"暂无待办", "No tasks"},
+
+	"group.add":       {"在此分组添加待办", "Add a task here"},
+	"rename":          {"重命名", "Rename"},
+	"group.new":       {"新建分组", "New group"},
+	"group.newMenu":   {"新建分组…", "New group…"},
+	"group.delete":    {"删除分组", "Delete group"},
+	"group.default":   {"新分组", "New group"},
+	"group.inbox":     {"收件箱", "Inbox"},
+	"group.deleted":   {"已删除分组「%s」", "Deleted group “%s”"},
+	"task.deleted":    {"已删除「%s」", "Deleted “%s”"},
+	"undo":            {"撤销", "Undo"},
+	"task.addSub":     {"添加子任务", "Add subtask"},
+	"task.moveGroup":  {"移动到分组", "Move to group"},
+	"task.backToTodo": {"移回待办", "Move to To-do"},
+	"task.pause":      {"暂缓", "Later"},
+	"task.cancel":     {"取消", "Cancel"},
+	"task.restore":    {"恢复", "Restore"},
+	"delete":          {"删除", "Delete"},
+	"check":           {"完成", "Done"},
+	"name":            {"名称", "Name"},
+	"subs.toggle":     {"展开或收起子任务", "Show or hide subtasks"},
+
+	"composer.placeholder":    {"添加待办，回车保存", "Add a task, press Return"},
+	"composer.subPlaceholder": {"为「%s」添加子任务", "Add a subtask to “%s”"},
+	"composer.sub":            {"子任务", "Subtask"},
+	"composer.toTask":         {"改为添加待办", "Add a task instead"},
+	"composer.group":          {"分组：%s", "Group: %s"},
+	"composer.add":            {"添加", "Add"},
+	"composer.label":          {"新待办", "New task"},
+	"handle.open":             {"添加待办", "Add task"},
+	"handle.close":            {"收起输入栏", "Hide input"},
+
+	"pin":     {"窗口置顶", "Keep on top"},
+	"pin.on":  {"已置顶（⇧⌘P）", "On top (⇧⌘P)"},
+	"pin.off": {"未置顶（⇧⌘P）", "Not on top (⇧⌘P)"},
+
+	"settings":          {"设置", "Settings"},
+	"settings.open":     {"设置（⌘,）", "Settings (⌘,)"},
+	"back":              {"返回", "Back"},
+	"sec.display":       {"显示", "Display"},
+	"sec.look":          {"外观", "Appearance"},
+	"sec.general":       {"通用", "General"},
+	"title.mode":        {"标题栏", "Title bar"},
+	"title.logo":        {"DiDa", "DiDa"},
+	"title.clock":       {"日期时间", "Date & time"},
+	"language":          {"语言", "Language"},
+	"appearance":        {"外观", "Appearance"},
+	"appearance.system": {"跟随系统", "System"},
+	"appearance.light":  {"浅色", "Light"},
+	"appearance.dark":   {"深色", "Dark"},
+	"accent":            {"主题色", "Accent color"},
+	"glass":             {"玻璃质感", "Glass"},
+	"glass.frosted":     {"磨砂", "Frosted"},
+	"glass.clear":       {"通透", "Clear"},
+	"transparency":      {"背景透明度", "Transparency"},
+	"scale":             {"界面大小", "Interface size"},
+	"scale.compact":     {"紧凑", "Compact"},
+	"scale.default":     {"标准", "Default"},
+	"scale.large":       {"宽松", "Large"},
+	"login":             {"开机启动", "Open at login"},
+	"shortcut":          {"全局快捷键", "Global shortcut"},
+	"shortcut.none":     {"不使用", "None"},
+	"shortcut.taken":    {"快捷键 %s 已被占用，请换一个", "%s is taken by another app. Choose another."},
+	"data.broken":       {"数据文件已损坏，已备份为 %s", "The data file was damaged and was kept as %s"},
+	"github":            {"在 GitHub 上查看", "View on GitHub"},
+	"accent.blue":       {"蓝", "Blue"},
+	"accent.purple":     {"紫", "Purple"},
+	"accent.teal":       {"青", "Teal"},
+	"accent.orange":     {"橙", "Orange"},
+	"accent.red":        {"红", "Red"},
+	"accent.pink":       {"粉", "Pink"},
+	"accent.amber":      {"琥珀", "Amber"},
+	"accent.default":    {"默认", "Default"},
+	"tray.toggle":       {"显示 / 隐藏 DiDa", "Show / Hide DiDa"},
+	"tray.add":          {"添加待办", "Add Task"},
+	"tray.settings":     {"设置…", "Settings…"},
+	"tray.quit":         {"退出 DiDa", "Quit DiDa"},
+	"demo.work":         {"工作", "Work"},
+	"demo.life":         {"生活", "Life"},
+	"demo.welcome":      {"欢迎使用 DiDa", "Welcome to DiDa"},
+	"demo.sub1":         {"子任务全部完成，父任务会自动勾选", "Finish every subtask to check off its task"},
+	"demo.sub2":         {"右键任务可以添加子任务", "Right-click a task to add subtasks"},
+	"demo.swipe":        {"向左滑动任务，可以暂缓或取消", "Swipe a task left to put it off or cancel it"},
+	"demo.handle":       {"点击或上拉底部把手，添加待办", "Click or pull up the handle below to add a task"},
+	"demo.settings":     {"右上角齿轮可以换主题色和语言", "The gear at the top right changes colors and language"},
+}
+
+// tr returns the string of key in lang, formatted with args when given.
+func tr(lang, key string, args ...any) string {
+	s, ok := strs[key]
+	if !ok {
+		return key
+	}
+	out := s[0]
+	if lang == langEn {
+		out = s[1]
+	}
+	if len(args) > 0 {
+		out = fmt.Sprintf(out, args...)
+	}
+	return out
+}
+
+func (a *app) tr(key string, args ...any) string {
+	return tr(a.data.Settings.Language, key, args...)
+}
+
+// languageFor picks DiDa's language from the user's preferred languages.
+func languageFor(preferred []string) string {
+	for _, l := range preferred {
+		switch {
+		case strings.HasPrefix(l, "zh"):
+			return langZh
+		case strings.HasPrefix(l, "en"):
+			return langEn
+		}
+	}
+	return langZh
+}
+
+var (
+	weekdaysZh = [7]string{"星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"}
+)
+
+// formatDate is the date the title bar shows, as October 29, Thursday or
+// 10月29日，星期四.
+func formatDate(lang string, t time.Time) string {
+	if lang == langEn {
+		return fmt.Sprintf("%s %d, %s", t.Month(), t.Day(), t.Weekday())
+	}
+	return fmt.Sprintf("%d月%d日，%s", int(t.Month()), t.Day(), weekdaysZh[t.Weekday()])
+}

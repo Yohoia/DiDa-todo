@@ -1,0 +1,372 @@
+package main
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+// app is DiDa's state. The view reads and changes it on the main thread.
+type app struct {
+	data  *Data
+	store *store
+
+	win      *mygo.Window
+	tray     *mygo.Tray
+	trayMenu *mygo.Menu
+	quitting bool
+
+	// now and schedule are the clock and timers, which tests replace.
+	now      func() time.Time
+	schedule func(d time.Duration, fn func())
+
+	pal         palette
+	m           metrics
+	page        string
+	tab         int
+	lastTab     int
+	openAtLogin bool
+
+	// Swipes: the offset of each task's row, the time of the last trackpad
+	// scroll that moved it, and the row last swiped, which closes the others.
+	swipes     map[string]*ui.Point
+	swipeAt    map[string]time.Time
+	swipeOwner string
+
+	composerOpen   bool
+	composerGroup  string // the group new tasks go to
+	composerParent string // the task new subtasks go to, when adding one
+	draft          string
+	draftHandle    ui.Handle
+	focusDraft     bool
+
+	handleDY    float32
+	handleMoved bool
+
+	edit editState
+
+	bursts    []*burst
+	nextBurst uint64
+
+	notice   string
+	deferred []func()
+
+	// onSettings applies the settings to the window, the tray and the
+	// system, and onLogin opens DiDa at login or not; main sets them.
+	onSettings func()
+	onLogin    func(bool)
+	onShortcut func(string)
+	glass      string // the glass the window has
+	accent     string // the theme color the window's glass is tinted with
+	lang       string // the language of the tray's menu
+}
+
+// editState is the title or group name being renamed in place.
+type editState struct {
+	key       string
+	draft     string
+	handle    ui.Handle
+	requested bool
+	focused   bool
+	commit    func(string)
+}
+
+// The pages of the window.
+const (
+	pageList     = "list"
+	pageSettings = "settings"
+)
+
+func newApp(d *Data, st *store) *app {
+	a := &app{
+		page:     pageList,
+		data:     d,
+		store:    st,
+		now:      time.Now,
+		schedule: func(time.Duration, func()) {},
+		swipes:   map[string]*ui.Point{},
+		swipeAt:  map[string]time.Time{},
+	}
+	if len(d.Groups) > 0 {
+		a.composerGroup = d.Groups[0].ID
+	}
+	return a
+}
+
+func (a *app) save() {
+	if a.store != nil {
+		a.store.save(a.data)
+	}
+}
+
+// later runs fn once the view is built, for changes to what it builds.
+func (a *app) later(fn func()) { a.deferred = append(a.deferred, fn) }
+
+// ---- tasks ----
+
+func (a *app) toggleTask(t *Task) {
+	t.setDone(!t.Done, a.now())
+	a.afterToggle()
+}
+
+func (a *app) toggleSubtask(t *Task, s *Subtask) {
+	t.setSubDone(s, !s.Done, a.now())
+	a.afterToggle()
+}
+
+func (a *app) afterToggle() {
+	a.save()
+	if next, ok := a.data.nextDue(pendingDelay); ok {
+		a.schedule(max(next.Sub(a.now()), 0)+20*time.Millisecond, a.promoteDue)
+	}
+}
+
+// promoteDue moves the checked and unchecked tasks whose delay ran out.
+func (a *app) promoteDue() {
+	if a.data.settleDue(a.now(), pendingDelay) {
+		a.save()
+	}
+	if next, ok := a.data.nextDue(pendingDelay); ok {
+		a.schedule(max(next.Sub(a.now()), 0)+20*time.Millisecond, a.promoteDue)
+	}
+}
+
+func (a *app) moveTask(t *Task, s Status) {
+	t.moveTo(s)
+	delete(a.swipes, t.ID)
+	a.save()
+}
+
+func (a *app) moveToGroup(t *Task, g *Group) {
+	t.GroupID = g.ID
+	g.Collapsed = false
+	a.save()
+}
+
+func (a *app) renameTask(t *Task, title string) {
+	t.Title = title
+	a.save()
+}
+
+func (a *app) renameSubtask(s *Subtask, title string) {
+	s.Title = title
+	a.save()
+}
+
+// deleteTask removes t, and returns what puts it back where it was.
+func (a *app) deleteTask(t *Task) (undo func()) {
+	i := slices.Index(a.data.Tasks, t)
+	if i < 0 {
+		return func() {}
+	}
+	a.data.Tasks = slices.Delete(a.data.Tasks, i, i+1)
+	delete(a.swipes, t.ID)
+	a.save()
+	return func() {
+		a.data.Tasks = slices.Insert(a.data.Tasks, min(i, len(a.data.Tasks)), t)
+		a.save()
+	}
+}
+
+func (a *app) deleteSubtask(t *Task, s *Subtask) (undo func()) {
+	i := slices.Index(t.Subtasks, s)
+	if i < 0 {
+		return func() {}
+	}
+	t.Subtasks = slices.Delete(t.Subtasks, i, i+1)
+	t.syncFromSubtasks(a.now())
+	a.afterToggle()
+	return func() {
+		t.Subtasks = slices.Insert(t.Subtasks, min(i, len(t.Subtasks)), s)
+		t.syncFromSubtasks(a.now())
+		a.afterToggle()
+	}
+}
+
+// ---- groups ----
+
+// newGroup adds a group and starts renaming it.
+func (a *app) newGroup() *Group {
+	a.page = pageList
+	g := &Group{ID: newID(), Name: a.tr("group.default")}
+	a.data.Groups = append(a.data.Groups, g)
+	a.setTab(0)
+	a.save()
+	a.startGroupEdit(g)
+	return g
+}
+
+func (a *app) renameGroup(g *Group, name string) {
+	g.Name = name
+	a.save()
+}
+
+// deleteGroup removes g and its tasks, and returns what puts them back.
+func (a *app) deleteGroup(g *Group) (undo func()) {
+	gi := slices.Index(a.data.Groups, g)
+	if gi < 0 {
+		return func() {}
+	}
+	var removed []*Task
+	a.data.Tasks = slices.DeleteFunc(a.data.Tasks, func(t *Task) bool {
+		if t.GroupID == g.ID {
+			removed = append(removed, t)
+			return true
+		}
+		return false
+	})
+	a.data.Groups = slices.Delete(a.data.Groups, gi, gi+1)
+	if a.composerGroup == g.ID {
+		a.composerGroup = ""
+	}
+	a.save()
+	return func() {
+		a.data.Groups = slices.Insert(a.data.Groups, min(gi, len(a.data.Groups)), g)
+		a.data.Tasks = append(a.data.Tasks, removed...)
+		a.save()
+	}
+}
+
+// ---- composer ----
+
+func (a *app) openComposer(parentID string) {
+	a.composerOpen = true
+	a.composerParent = parentID
+	a.focusDraft = true
+}
+
+func (a *app) closeComposer() {
+	a.composerOpen = false
+	a.composerParent = ""
+}
+
+// targetGroup is the group new tasks go to, made when there is none.
+func (a *app) targetGroup() *Group {
+	if g := a.data.group(a.composerGroup); g != nil {
+		return g
+	}
+	if len(a.data.Groups) == 0 {
+		g := &Group{ID: newID(), Name: a.tr("group.inbox")}
+		a.data.Groups = append(a.data.Groups, g)
+	}
+	a.composerGroup = a.data.Groups[0].ID
+	return a.data.Groups[0]
+}
+
+// submitDraft adds what was typed as a task, or as a subtask of the task
+// being added to.
+func (a *app) submitDraft() {
+	title := strings.TrimSpace(a.draft)
+	if title == "" {
+		return
+	}
+	now := a.now()
+	if parent := a.data.task(a.composerParent); parent != nil {
+		parent.Subtasks = append(parent.Subtasks, &Subtask{ID: newID(), Title: title})
+		parent.Collapsed = false
+		parent.syncFromSubtasks(now)
+		a.draft = ""
+		a.afterToggle()
+		return
+	}
+	g := a.targetGroup()
+	g.Collapsed = false
+	a.data.Tasks = append(a.data.Tasks, &Task{
+		ID: newID(), Title: title, GroupID: g.ID, Status: StatusTodo, CreatedAt: now,
+	})
+	a.draft = ""
+	a.setTab(0)
+	a.save()
+}
+
+// ---- tabs, swipes, editing ----
+
+func (a *app) setTab(i int) {
+	a.tab = i
+}
+
+func (a *app) resetSwipes() {
+	clear(a.swipes)
+	clear(a.swipeAt)
+	a.swipeOwner = ""
+}
+
+func (a *app) swipeOffset(id string) *ui.Point {
+	p := a.swipes[id]
+	if p == nil {
+		p = &ui.Point{}
+		a.swipes[id] = p
+	}
+	return p
+}
+
+func (a *app) startEdit(key, initial string, commit func(string)) {
+	if a.edit.key != "" {
+		a.finishEdit(true)
+	}
+	a.edit = editState{key: key, draft: initial, commit: commit}
+}
+
+func (a *app) finishEdit(keep bool) {
+	e := a.edit
+	a.edit = editState{}
+	if keep && e.commit != nil {
+		if v := strings.TrimSpace(e.draft); v != "" {
+			e.commit(v)
+		}
+	}
+}
+
+func (a *app) startGroupEdit(g *Group) {
+	a.startEdit("g:"+g.ID, g.Name, func(v string) { a.renameGroup(g, v) })
+}
+
+func (a *app) startTaskEdit(t *Task) {
+	a.startEdit("t:"+t.ID, t.Title, func(v string) { a.renameTask(t, v) })
+}
+
+func (a *app) startSubtaskEdit(t *Task, s *Subtask) {
+	a.startEdit("s:"+t.ID+":"+s.ID, s.Title, func(v string) { a.renameSubtask(s, v) })
+}
+
+// ---- settings ----
+
+// applySettings makes the window and the tray follow the settings. The
+// view follows them by itself.
+func (a *app) applySettings() {
+	if a.onSettings != nil {
+		a.onSettings()
+	}
+}
+
+func (a *app) setOpenAtLogin(v bool) {
+	a.openAtLogin = v
+	if a.onLogin != nil {
+		a.onLogin(v)
+	}
+}
+
+// setShortcut is the window's global shortcut; tests have no system to
+// register it with.
+func (a *app) setShortcut(acc string) {
+	if a.onShortcut != nil {
+		a.onShortcut(acc)
+		return
+	}
+	a.data.Settings.Shortcut = acc
+	a.save()
+}
+
+func (a *app) setAlwaysOnTop(v bool) {
+	a.data.Settings.AlwaysOnTop = v
+	if a.win != nil {
+		a.win.SetAlwaysOnTop(v)
+	}
+	if a.onSettings != nil {
+		a.syncTrayMenu()
+	}
+	a.save()
+}
