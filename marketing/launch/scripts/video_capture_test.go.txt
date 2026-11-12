@@ -1,0 +1,162 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"github.com/egoist/mygo/ui"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+type marketingFrame struct {
+	X, Y    float32
+	Pointer bool
+	Click   bool
+	Ball    bool
+}
+
+func TestMarketingVideo(t *testing.T) {
+	registerFonts()
+	dir := filepath.Join("..", "..", "build", "marketing-video", "frames")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	a, clock, _ := testApp(t)
+	a.data.Groups[0].Name = "今天"
+	a.data.Groups[1].Name = "生活"
+	a.data.Tasks = a.data.Tasks[:2]
+	a.data.Tasks[0].Title = "完成第一版设计"
+	a.data.Tasks[0].Subtasks[0].Title = "收集灵感"
+	a.data.Tasks[0].Subtasks[1].Title = "把想法画下来"
+	a.data.Tasks[0].Subtasks[0].Done = true
+	a.data.Tasks[1].Title = "傍晚出门走走"
+	a.data.Tasks[1].GroupID = "life"
+	tt := ui.NewTester(a.view, 380, 440)
+	tt.SetScale(2)
+	tt.SetVibrancy(true)
+	ft := ui.NewTester(a.floatView, 58, 58)
+	ft.SetScale(6)
+	tt.Move(375, 435)
+	ft.Move(-10, -10)
+	tt.Advance(time.Second)
+	ft.Advance(time.Second)
+	tt.Frame()
+	ft.Frame()
+	var metadata []marketingFrame
+	var checkX, checkY float32
+	letters := []rune("整理今天的想法")
+	typed := 0
+	for i := 0; i < 450; i++ {
+		activeBall := i >= 270 && i < 366
+		pointer := false
+		x, y := float32(325), float32(390)
+		click := false
+		switch {
+		case i >= 39 && i < 54:
+			pointer = true
+			x = 325 - float32(i-39)*8
+			y = 390
+		case i >= 54 && i < 145:
+			pointer = true
+			x = 95
+			y = 390
+		case i >= 165 && i < 190:
+			pointer = true
+			p := float32(i-165) / 25
+			x = 95 + (checkX-95)*p
+			y = 390 + (checkY-390)*p
+		case i >= 190 && i < 215:
+			pointer = true
+			x = checkX
+			y = checkY
+		case i >= 235 && i < 270:
+			pointer = true
+			x = 335
+			y = 23
+		case i >= 348 && i < 366:
+			pointer = true
+			x = 41
+			y = 39
+		}
+		if i == 54 {
+			tt.Key(ui.Cmd, ui.KeyN)
+		}
+		if i >= 77 && i < 128 && i%7 == 0 && typed < len(letters) {
+			tt.Type(string(letters[typed]))
+			typed++
+		}
+		if i == 142 {
+			tt.Key(0, ui.KeyEnter)
+		}
+		if i == 157 {
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			r, ok := tt.Find("整理今天的想法")
+			if !ok {
+				t.Fatal("new task not found")
+			}
+			checkX, checkY = r.X-18, r.Y+r.H/2
+		}
+		if i == 190 {
+			tt.Press(checkX, checkY)
+			click = true
+		}
+		if i == 194 {
+			tt.Release(checkX, checkY)
+		}
+		if i == 270 {
+			tt.Key(ui.Cmd, ui.KeyM)
+			if !a.collapsed {
+				t.Fatal("shrink failed")
+			}
+		}
+		if i == 366 {
+			ft.ClickAt(29, 29)
+			if a.collapsed {
+				t.Fatal("expand failed")
+			}
+		}
+		if activeBall {
+			if pointer {
+				ft.Move(x, y)
+			} else {
+				ft.Move(-10, -10)
+			}
+		} else {
+			if pointer {
+				tt.Move(x, y)
+			} else {
+				tt.Move(375, 435)
+			}
+		}
+		clock.advance(time.Second / 30)
+		tt.Advance(time.Second / 30)
+		ft.Advance(time.Second / 30)
+		tt.Frame()
+		ft.Frame()
+		img := tt.Image()
+		if activeBall {
+			img = ft.Image()
+		}
+		f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%04d.png", i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = png.Encode(f, img)
+		f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		metadata = append(metadata, marketingFrame{x, y, pointer, click, activeBall})
+	}
+	b, err := json.Marshal(metadata)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "timeline.json"), b, 0644); err != nil {
+		t.Fatal(err)
+	}
+}

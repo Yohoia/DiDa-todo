@@ -1,7 +1,43 @@
+# Build output and MyGo development cache
 /build/
 /.mygo/
 mygo_windows_*.syso
+
+# Executables produced by building in the project root
 /dida
+/DiDa
 /DiDa-todo
-.DS_Store
+/dida.exe
+/DiDa.exe
+/DiDa-todo.exe
+
+# Go test binaries, coverage reports and profiling output
+*.test
+*.test.exe
+/coverage/
+coverage.out
+coverage.html
+*.prof
+*.pprof
+
+# Regenerable marketing previews, frame sequences and delivery archives
+# Keep final publication images/videos, copy, source assets and scripts tracked.
+/marketing/**/preview.png
+/marketing/**/frames/
+/marketing/**/video/frame-*.png
+/marketing/**/video/x-frame-*.png
+/marketing/**/*.zip
+/DiDa-social-launch.zip
+
+# Local logs, temporary files and task-data backups
+*.log
+*.tmp
 *.broken
+/tmp/
+
+# macOS metadata and editor swap files
+.DS_Store
+._*
+*.swp
+*.swo
+*~
