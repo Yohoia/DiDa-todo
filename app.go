@@ -44,6 +44,18 @@ type app struct {
 	draftHandle    ui.Handle
 	focusDraft     bool
 
+	// 搜索状态
+	searchOpen   bool
+	searchQuery  string
+	searchHandle ui.Handle
+	focusSearch  bool
+
+	// 日期选择器状态
+	datePickerOpen   bool
+	datePickerTaskID string       // 正在编辑日期的任务 ID
+	datePickerDate   *time.Time   // 当前选中的日期
+	datePickerHandle ui.Handle
+
 	handleDY    float32
 	handleMoved bool
 
@@ -408,4 +420,48 @@ func (a *app) setAlwaysOnTop(v bool) {
 		a.syncTrayMenu()
 	}
 	a.save()
+}
+
+// ---- 日期和提醒相关 ----
+
+// setTaskDueDate 设置任务的截止日期
+func (a *app) setTaskDueDate(t *Task, date *time.Time) {
+	t.DueDate = date
+	a.save()
+	// 如果设置了截止日期但没有提醒，自动设置为当天9:00提醒
+	if date != nil && t.RemindAt == nil {
+		remind := time.Date(date.Year(), date.Month(), date.Day(), 9, 0, 0, 0, date.Location())
+		t.RemindAt = &remind
+		a.scheduleReminder(t)
+	}
+}
+
+// setTaskReminder 设置任务的提醒时间
+func (a *app) setTaskReminder(t *Task, remindAt *time.Time) {
+	t.RemindAt = remindAt
+	a.save()
+	if remindAt != nil {
+		a.scheduleReminder(t)
+	}
+}
+
+// scheduleReminder 安排任务的提醒通知
+func (a *app) scheduleReminder(t *Task) {
+	if t.RemindAt == nil || t.Done {
+		return
+	}
+	now := a.now()
+	if t.RemindAt.Before(now) {
+		return // 提醒时间已过
+	}
+	delay := t.RemindAt.Sub(now)
+	a.schedule(delay, func() {
+		a.sendNotification(t)
+	})
+}
+
+// sendNotification 发送系统通知
+func (a *app) sendNotification(t *Task) {
+	// TODO: 实现 macOS 原生通知
+	// 这需要在 main.go 中通过 mygo 的通知 API 实现
 }

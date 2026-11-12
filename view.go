@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -136,6 +137,12 @@ func (a *app) shortcuts(c *ui.Context) {
 		}
 		return
 	}
+	if c.Shortcut(ui.Cmd, ui.KeyF) {
+		a.searchOpen = !a.searchOpen
+		if a.searchOpen {
+			a.focusSearch = true
+		}
+	}
 	if c.Shortcut(ui.Cmd, ui.KeyN) {
 		a.openComposer("")
 	}
@@ -196,19 +203,14 @@ func (a *app) anySwiped() bool {
 
 func (a *app) header(c *ui.Context) {
 	p := a.pal
-	header := ui.Box(c.Key("header")).FillWidth().Height(a.m.headerH).Center()
+	m := a.m
+	header := ui.Row(c.Key("header")).FillWidth().Height(a.m.headerH).AlignItems(ui.Center).Gap(8)
 	if !a.data.Settings.Pinned {
 		header.DragWindow()
 	}
 	header.Children(func() {
-		if a.page == pageSettings {
-			ui.Text(c, a.tr("settings")).FontSize(a.m.group + 2).FontWeight(600).TextColor(p.text)
-		} else {
-			a.titleSwitch(c)
-		}
-
-		// Left: back from the settings, or the pin.
-		ui.Row(c.Key("left")).Absolute().Top(0).Bottom(0).Left(-4).AlignItems(ui.Center).Children(func() {
+		// Left: back from the settings, search icon, or the pin.
+		ui.Row(c.Key("left")).Absolute().Top(0).Bottom(0).Left(-4).AlignItems(ui.Center).Gap(2).Children(func() {
 			if a.page == pageSettings {
 				back := a.iconButton(c, "back", iconBack, a.tr("back"), true)
 				if back.Clicked() {
@@ -216,6 +218,8 @@ func (a *app) header(c *ui.Context) {
 				}
 				return
 			}
+
+			// Pin 按钮（左侧第一个）
 			on := a.data.Settings.Pinned
 			tip := a.tr("desk.off")
 			if on {
@@ -228,7 +232,65 @@ func (a *app) header(c *ui.Context) {
 			if pin.Clicked() {
 				a.setPinned(!on)
 			}
+
+			// 搜索图标（左侧第二个）
+			searchBtn := a.iconButton(c, "search-toggle", iconSearch, a.tr("search.label"), a.searchOpen)
+			if a.searchOpen {
+				searchBtn.Background(p.accent.Alpha(0.14))
+			}
+			if searchBtn.Clicked() {
+				a.searchOpen = !a.searchOpen
+				if a.searchOpen {
+					a.focusSearch = true
+				} else {
+					a.searchQuery = ""
+				}
+			}
 		})
+
+		// Center: title or search box
+		ui.Row(c.Key("center")).Grow(1).Shrink(1).Center().Children(func() {
+			if a.searchOpen && a.page != pageSettings {
+				// 搜索框（居中显示，流畅的淡入淡出）
+				searchBox := ui.Row(c.Key("search-inline")).Width(220).Padding(6, 10).Gap(6).
+					Radius(10).Background(p.composerBg).Border(1, p.composerBorder).AlignItems(ui.Center)
+				searchBox.Transition(ui.ElementTransition{
+					Duration:  250 * time.Millisecond,
+					Animation: &ui.Snappy,
+				})
+				searchBox.Children(func() {
+					in := ui.TextInputBase(c.Key("query"), &a.searchQuery).Bind(&a.searchHandle).Grow(1).
+						FontSize(m.task - 1).TextColor(p.text).CaretColor(p.accent).
+						Placeholder(a.tr("search.placeholder")).Label(a.tr("search.label"))
+					if a.focusSearch {
+						a.focusSearch = false
+						a.searchHandle.Focus(c)
+					}
+					if in.Shortcut(0, ui.KeyEscape) {
+						a.searchOpen = false
+						a.searchQuery = ""
+					}
+					if a.searchQuery != "" {
+						clear := ui.ButtonBase(c.Key("clear")).Size(18, 18).Radius(6).Center().Label(a.tr("search.clear"))
+						if clear.Hovered() {
+							clear.Background(p.chip)
+						}
+						clear.Children(func() { ui.Icon(c, iconX).FontSize(11).TextColor(p.muted) })
+						if clear.Clicked() {
+							a.searchQuery = ""
+							a.focusSearch = true
+						}
+					}
+				})
+			} else {
+				if a.page == pageSettings {
+					ui.Text(c, a.tr("settings")).FontSize(a.m.group + 2).FontWeight(600).TextColor(p.text)
+				} else {
+					a.titleSwitch(c)
+				}
+			}
+		})
+
 		// Right: shrink to the floater, then light or dark. The settings
 		// open with ⌘, or from the app's menu.
 		ui.Row(c.Key("right")).Absolute().Top(0).Bottom(0).Right(-4).Gap(2).AlignItems(ui.Center).Children(func() {
@@ -250,7 +312,7 @@ func (a *app) header(c *ui.Context) {
 }
 
 // titleSwitch is the logo or the date in the title bar; a click turns one
-// into the other, the new one coming in through a short blur.
+// into the other with a smooth crossfade.
 func (a *app) titleSwitch(c *ui.Context) {
 	p := a.pal
 	s := a.data.Settings
@@ -264,11 +326,11 @@ func (a *app) titleSwitch(c *ui.Context) {
 	}
 	b.Transition(ui.ElementTransition{Colors: true, Duration: 150 * time.Millisecond})
 	b.Children(func() {
+		// 纯透明度淡入淡出，无位移和缩放
 		swap := ui.ElementTransition{
-			Animation:  &ui.Snappy,
-			Enter:      &ui.Motion{Y: 6, Blur: 4},
-			Exit:       &ui.Motion{Y: -6, Blur: 4},
-			AfterExits: true,
+			Duration: 200 * time.Millisecond,
+			Enter:    &ui.Motion{},
+			Exit:     &ui.Motion{},
 		}
 		ui.Box(c.Key(s.Title)).Center().Transition(swap).Children(func() {
 			if s.Title == "clock" {
@@ -441,12 +503,23 @@ func (a *app) group(c *ui.Context, g *Group, tasks []*Task, status Status) {
 			return
 		}
 		ui.Column(c.Key("tasks")).FillWidth().Children(func() {
-			if len(tasks) == 0 {
+			// 根据搜索查询过滤任务
+			filtered := tasks[:0]
+			for _, task := range tasks {
+				if a.taskMatchesSearch(task) {
+					filtered = append(filtered, task)
+				}
+			}
+			if len(filtered) == 0 {
 				ui.Box(c.Key("none")).Padding(3, 0, 3, m.subIndent).Children(func() {
-					ui.Text(c, a.tr("group.none")).FontSize(m.small).TextColor(p.faint)
+					msg := a.tr("group.none")
+					if a.searchQuery != "" {
+						msg = a.tr("search.noResults")
+					}
+					ui.Text(c, msg).FontSize(m.small).TextColor(p.faint)
 				})
 			}
-			for _, task := range tasks {
+			for _, task := range filtered {
 				a.taskBlock(c, task, status)
 			}
 		})
@@ -578,12 +651,8 @@ func (a *app) taskRow(c *ui.Context, t *Task, status Status) {
 					a.save()
 				}
 			}
-			a.removeButton(c, func() {
-				a.later(func() {
-					undo := a.deleteTask(t)
-					c.ToastAction(a.tr("task.deleted", t.Title), a.tr("undo"), undo)
-				})
-			})
+			// 将删除按钮替换为日期显示
+			a.dueDateButton(c, t)
 		})
 
 		// The actions under the row, revealed as it slides left.
@@ -880,20 +949,36 @@ func (a *app) composer(c *ui.Context) {
 			})
 		}
 
-		add := ui.ButtonBase(c.Key("add")).Size(28, 28).Radius(8).Center().Label(a.tr("composer.add")).Shrink(0)
-		col := p.muted
-		if a.draft != "" {
-			add.Background(p.accent)
-			col = p.accentText
-		} else if add.Hovered() {
-			add.Background(p.chip)
+		// 时间选择按钮（替换添加按钮）
+		timeBtn := ui.ButtonBase(c.Key("time")).Size(28, 28).Radius(8).Center().Label(a.tr("remind.set")).Shrink(0)
+		if timeBtn.Hovered() || a.datePickerOpen {
+			timeBtn.Background(p.chip)
 		}
-		add.Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
-		add.Children(func() { ui.Icon(c, iconPlus).FontSize(16).TextColor(col) })
-		if add.Clicked() {
-			a.submitDraft()
-			a.focusDraft = true
+		if a.datePickerOpen {
+			timeBtn.Background(p.accent.Alpha(0.14))
 		}
+		timeBtn.Children(func() { ui.Icon(c, iconClock).FontSize(16).TextColor(p.muted) })
+		timeBtn.ContextMenu(func(menu *ui.Menu) {
+			now := a.now()
+			presets := []struct {
+				label string
+				hour  int
+				min   int
+			}{
+				{"9:00", 9, 0},
+				{"12:00", 12, 0},
+				{"15:00", 15, 0},
+				{"18:00", 18, 0},
+				{"21:00", 21, 0},
+			}
+			for _, preset := range presets {
+				remind := time.Date(now.Year(), now.Month(), now.Day(), preset.hour, preset.min, 0, 0, now.Location())
+				label := preset.label
+				if menu.Item(label).Chosen() {
+					a.datePickerDate = &remind
+				}
+			}
+		})
 	})
 }
 
@@ -939,6 +1024,126 @@ func (a *app) handle(c *ui.Context) {
 		bar := ui.Box(c.Key("bar")).Size(36, 4).Radius(2).Background(col)
 		bar.Translate(0, bar.AnimateTo("pull", pull, ui.Snappy))
 	})
+}
+
+// searchBar is the search input below the tabs.
+func (a *app) searchBar(c *ui.Context) {
+	p := a.pal
+	m := a.m
+	ui.Row(c.Key("search")).FillWidth().Margin(0, 0, 4, 0).Padding(6, 10).Gap(8).
+		Radius(10).Background(p.composerBg).Border(1, p.composerBorder).AlignItems(ui.Center).Children(func() {
+		ui.Icon(c, iconSearch).FontSize(14).TextColor(p.muted)
+		in := ui.TextInputBase(c.Key("query"), &a.searchQuery).Bind(&a.searchHandle).Grow(1).
+			FontSize(m.task).TextColor(p.text).CaretColor(p.accent).
+			Placeholder(a.tr("search.placeholder")).Label(a.tr("search.label"))
+		if a.focusSearch {
+			a.focusSearch = false
+			a.searchHandle.Focus(c)
+		}
+		if in.Shortcut(0, ui.KeyEscape) {
+			a.searchOpen = false
+			a.searchQuery = ""
+		}
+		if a.searchQuery != "" {
+			clear := ui.ButtonBase(c.Key("clear")).Size(20, 20).Radius(6).Center().Label(a.tr("search.clear"))
+			if clear.Hovered() {
+				clear.Background(p.chip)
+			}
+			clear.Children(func() { ui.Icon(c, iconX).FontSize(12).TextColor(p.muted) })
+			if clear.Clicked() {
+				a.searchQuery = ""
+				a.focusSearch = true
+			}
+		}
+	})
+}
+
+// taskMatchesSearch reports whether the task matches the search query.
+func (a *app) taskMatchesSearch(t *Task) bool {
+	if a.searchQuery == "" {
+		return true
+	}
+	query := strings.ToLower(a.searchQuery)
+	if strings.Contains(strings.ToLower(t.Title), query) {
+		return true
+	}
+	for _, s := range t.Subtasks {
+		if strings.Contains(strings.ToLower(s.Title), query) {
+			return true
+		}
+	}
+	return false
+}
+
+// dueDateButton shows the task's remind time with clock icon.
+func (a *app) dueDateButton(c *ui.Context, t *Task) {
+	p := a.pal
+	m := a.m
+
+	// 只在有提醒时间时才显示
+	if t.RemindAt == nil {
+		return
+	}
+
+	// 显示具体时间 "9:00" 或 "14:30"
+	text := t.RemindAt.Format("15:04")
+	col := p.muted
+
+	// 如果已过期且未完成，显示红色
+	if t.RemindAt.Before(a.now()) && !t.Done {
+		col = p.red
+	}
+
+	b := ui.ButtonBase(c.Key("time")).Padding(2, 6).Gap(3).Radius(6).AlignItems(ui.Center).
+		Label(a.tr("remind.at")).Shrink(0)
+	if b.Hovered() {
+		b.Background(p.chip)
+	}
+	b.Children(func() {
+		ui.Icon(c, iconClock).FontSize(m.small).TextColor(col)
+		ui.Text(c, text).FontSize(m.small).TextColor(col)
+	})
+	// 右键菜单快速设置时间
+	b.ContextMenu(func(menu *ui.Menu) {
+		now := a.now()
+		presets := []struct {
+			label string
+			hour  int
+			min   int
+		}{
+			{"9:00", 9, 0},
+			{"12:00", 12, 0},
+			{"15:00", 15, 0},
+			{"18:00", 18, 0},
+			{"21:00", 21, 0},
+		}
+		for _, preset := range presets {
+			remind := time.Date(now.Year(), now.Month(), now.Day(), preset.hour, preset.min, 0, 0, now.Location())
+			if menu.Item(preset.label).Chosen() {
+				a.setTaskReminder(t, &remind)
+			}
+		}
+		menu.Separator()
+		if menu.Item(a.tr("date.clear")).Chosen() {
+			a.setTaskReminder(t, nil)
+		}
+	})
+}
+
+// openDatePicker opens the date picker for a task.
+func (a *app) openDatePicker(t *Task) {
+	a.datePickerOpen = true
+	a.datePickerTaskID = t.ID
+	a.datePickerDate = t.DueDate
+}
+
+// formatDate formats a date as "Jan 2" or "1月2日".
+func (a *app) formatDate(t time.Time) string {
+	lang := a.data.Settings.Language
+	if lang == langZh {
+		return t.Format("1月2日")
+	}
+	return t.Format("Jan 2")
 }
 
 func abs(v float32) float32 {

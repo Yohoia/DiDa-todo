@@ -128,6 +128,9 @@ type Task struct {
 	CreatedAt time.Time  `json:"createdAt"`
 	Collapsed bool       `json:"collapsed,omitempty"`
 	Subtasks  []*Subtask `json:"subtasks,omitempty"`
+	// 阶段 1 新增字段
+	DueDate  *time.Time `json:"dueDate,omitempty"`  // 截止日期（只到日期，不含时间）
+	RemindAt *time.Time `json:"remindAt,omitempty"` // 提醒时间（日期+时间）
 }
 
 // Subtask is a step of a task.

@@ -126,6 +126,21 @@ var strs = map[string][2]string{
 	"demo.swipe":     {"向左滑动任务，可以暂缓或取消", "Swipe a task left to put it off or cancel it"},
 	"demo.handle":    {"点击或上拉底部把手，添加待办", "Click or pull up the handle below to add a task"},
 	"demo.settings":  {"右上角齿轮可以换主题色和语言", "The gear at the top right changes colors and language"},
+
+	// 阶段 1 新增：搜索和日期相关文案
+	"search.placeholder": {"搜索待办...", "Search tasks..."},
+	"search.label":       {"搜索", "Search"},
+	"search.clear":       {"清除搜索", "Clear search"},
+	"search.noResults":   {"无匹配结果", "No matches"},
+	"date.none":          {"无日期", "No date"},
+	"date.label":         {"截止日期", "Due date"},
+	"date.today":         {"今天", "Today"},
+	"date.tomorrow":      {"明天", "Tomorrow"},
+	"date.pickDate":      {"选择日期", "Pick a date"},
+	"date.clear":         {"清除日期", "Clear date"},
+	"date.setReminder":   {"设置提醒", "Set reminder"},
+	"remind.at":          {"提醒时间", "Remind at"},
+	"remind.none":        {"无提醒", "No reminder"},
 }
 
 // tr returns the string of key in lang, formatted with args when given.
