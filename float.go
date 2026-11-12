@@ -3,6 +3,7 @@ package main
 import (
 	_ "embed"
 	"log"
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -10,7 +11,7 @@ import (
 
 // The floating forms DiDa can shrink to.
 const (
-	floatBall = "ball" // a round glass ball showing how many tasks are left
+	floatBall = "ball" // a diffuse ball showing how many tasks are left
 	floatIcon = "icon" // DiDa's app icon
 )
 
@@ -56,12 +57,14 @@ func (a *app) floatView(c *ui.Context) {
 	p := paletteFor(base.Dark, ac, s.Transparency)
 	t := *base
 	t.Font = textFamily
+	t.Text = p.text
+	t.Accent = p.accent
 	c.SetTheme(&t)
 	c.Root().Background(ui.Transparent)
 
 	size := float32(floatSize(s.Float))
 	body := ui.Box(c.Key("float")).Size(size, size).Center().Cursor(ui.CursorPointer).
-		Label(a.tr("float.open")).Tooltip(a.tr("float.tip"))
+		Label(a.tr("float.open")).Description(a.tr("float.tip"))
 	body.HandleInput(func(ev ui.InputEvent) bool { return a.floatInput(ev) })
 	body.ContextMenu(func(m *ui.Menu) {
 		if m.Item(a.tr("float.open")).Chosen() {
@@ -95,7 +98,9 @@ func (a *app) floatView(c *ui.Context) {
 	case hover:
 		scale = 1.04
 	}
-	body.AnimatePose(ui.Pose{Scale: scale}, ui.Snappy)
+	if s.Float == floatIcon {
+		body.AnimatePose(ui.Pose{Scale: scale}, ui.Snappy)
+	}
 
 	left := a.data.leftToDo()
 	body.Children(func() {
@@ -118,32 +123,72 @@ func (a *app) floatView(c *ui.Context) {
 	}
 }
 
-// ball draws the glass ball: a frosted disc ringed by the share of today's
-// tasks done, with the number left in the middle.
+// ball fades into the desktop at rest. Hover brings its contour into focus;
+// only the diffuse shadow breathes, keeping the count still and readable.
 func (a *app) ball(c *ui.Context, p palette, size float32, left int, hover bool) {
-	done, total := a.data.progress()
-	share := float32(1)
-	if total > 0 {
-		share = float32(done) / float32(total)
+	disc := ui.Box(c.Key("disc")).Size(size-8, size-8).Radius(size).Center().PassThrough()
+	target := float32(0)
+	if hover || a.float.dragging {
+		target = 1
 	}
-	fill := ui.RGBA(250, 250, 252, 0.78)
-	rim := ui.RGBA(255, 255, 255, 0.9)
-	track := p.accent.Alpha(0.16)
+	defined := disc.AnimateTo("contour", target, ui.Animation{Duration: 200 * time.Millisecond, Ease: ui.EaseOut})
+	pulse := float32(0.3)
+	if !c.Preferences().ReduceMotion && !a.float.dragging {
+		phase := disc.Loop("breath", 4*time.Second, ui.Linear)
+		pulse = float32((1 - math.Cos(float64(phase)*2*math.Pi)) / 2)
+	}
+	shadow := ui.RGBA(0, 0, 0, 0.10+0.24*pulse)
 	if p.dark {
-		fill, rim, track = ui.RGBA(40, 41, 48, 0.82), ui.RGBA(255, 255, 255, 0.18), ui.RGBA(255, 255, 255, 0.12)
+		shadow = ui.RGBA(0, 0, 0, 0.20+0.28*pulse)
 	}
-	if hover {
-		fill = fill.Mix(p.accent, 0.08)
+	base := p.tint
+	base.A = 255
+	fill := p.composerBg.Over(base)
+	opacity := float32(0.90)
+	if c.Preferences().ReduceTransparency {
+		opacity = 1
 	}
-	ui.Box(c.Key("disc")).Size(size-6, size-6).Radius(size).Center().Background(fill).
-		Border(1, rim).Shadow(0, 4, 12, 0, ui.RGBA(0, 0, 0, 0.18)).PassThrough().Children(func() {
-		// The ring of progress, drawn around the inside of the rim.
-		ui.Box(c.Key("ring")).Absolute().Top(3).Left(3).Right(3).Bottom(3).Radius(size).PassThrough().
-			Border(3, ui.Color{}).BorderConicGradient(ui.ConicGradient{Stops: []ui.GradientStop{
-			{Color: p.accent, At: 0}, {Color: p.accent, At: share}, {Color: track, At: share}, {Color: track, At: 1},
-		}})
+	// The last third of the surface dissolves at rest instead of ending at
+	// a glass bezel. On hover the same gradient tightens into a round lens.
+	disc.Children(func() {
+		// A continuous shadow field avoids the hard inner cutout of a box
+		// shadow showing through the translucent, feathered surface.
+		ui.Box(c.Key("diffuse-shadow")).Absolute().Top(-4).Left(-4).Right(-4).Bottom(-4).
+			ZIndex(-2).
+			RadialGradient(ui.RadialGradient{
+				Center: ui.Point{X: 0.5, Y: 0.53},
+				Radius: 22 + 5*pulse,
+				Stops: []ui.GradientStop{
+					{Color: shadow, At: 0},
+					{Color: shadow, At: 0.35},
+					{Color: shadow.Alpha(0.65), At: 0.62},
+					{Color: shadow.Alpha(0.18), At: 0.82},
+					{Color: shadow.Alpha(0), At: 1},
+				},
+			}).PassThrough()
+		ui.Box(c.Key("surface")).Absolute().Top(0).Left(0).Right(0).Bottom(0).
+			ZIndex(-1).
+			RadialGradient(ui.RadialGradient{
+				Radius: (size - 8) / 2,
+				Stops: []ui.GradientStop{
+					{Color: fill.Alpha(opacity), At: 0},
+					{Color: fill.Alpha(opacity), At: 0.30 + 0.54*defined},
+					{Color: fill.Alpha(0.64 + 0.24*defined), At: 0.58 + 0.32*defined},
+					{Color: fill.Alpha(0.20 + 0.66*defined), At: 0.82 + 0.10*defined},
+					{Color: fill.Alpha(0), At: 1},
+				},
+			}).PassThrough()
+		ui.Box(c.Key("hover-contour")).Absolute().Top(3).Left(3).Right(3).Bottom(3).Radius(size).
+			Border(1, p.composerBorder).Opacity(defined).
+			InsetShadow(1, 1, 2, -1, ui.RGBA(255, 255, 255, 0.55)).PassThrough()
 		if left > 0 {
-			ui.Textf(c, "%d", left).FontSize(18).FontWeight(600).TextColor(p.text).PassThrough()
+			fontSize := float32(30)
+			if left > 99 {
+				fontSize = 22
+			} else if left > 9 {
+				fontSize = 26
+			}
+			ui.Textf(c, "%d", left).Font(titleFamily).FontSize(fontSize).LineHeight(1.1).TextColor(p.text).PassThrough()
 		} else {
 			ui.Icon(c, iconCheck).FontSize(20).TextColor(p.accent).PassThrough()
 		}
