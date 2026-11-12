@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"fmt"
@@ -844,9 +844,9 @@ func (a *app) checkbox(c *ui.Context, done bool, toggle func(r ui.Rect)) {
 	if done {
 		b.Background(p.accent).Border(1.5, p.accent)
 	} else {
-		b.Background(p.checkBg).Border(1.5, p.checkBorder)
+		b.Background(p.checkBg).Border(1, p.checkBorder)
 		if b.Hovered() {
-			b.Border(1.5, p.accent.Alpha(0.7))
+			b.Border(1, p.accent.Alpha(0.5))
 		}
 	}
 	b.Transition(ui.ElementTransition{Colors: true, Duration: 140 * time.Millisecond})

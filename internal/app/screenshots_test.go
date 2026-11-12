@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	"image"
@@ -13,7 +13,7 @@ import (
 
 // TestScreenshots renders the README's pictures into docs/screenshots:
 //
-//	DIDA_SCREENSHOTS=1 go test -run TestScreenshots
+//	DIDA_SCREENSHOTS=1 go test ./internal/app -run TestScreenshots
 //
 // The tester draws no system glass, so each view is laid over a soft
 // backdrop standing in for the desktop.
@@ -22,7 +22,7 @@ func TestScreenshots(t *testing.T) {
 		t.Skip("set DIDA_SCREENSHOTS=1 to render the README's screenshots")
 	}
 	registerFonts()
-	dir := filepath.Join("docs", "screenshots")
+	dir := filepath.Join("..", "..", "docs", "screenshots")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -1,4 +1,4 @@
-package main
+package app
 
 import (
 	_ "embed"
@@ -13,13 +13,13 @@ import (
 // JetBrains Mono for Latin text, numbers and the clock. Chinese falls back
 // to the system's PingFang.
 var (
-	//go:embed fonts/GreatVibes-Regular.ttf
+	//go:embed assets/fonts/GreatVibes-Regular.ttf
 	greatVibes []byte
-	//go:embed fonts/JetBrainsMono-Regular.ttf
+	//go:embed assets/fonts/JetBrainsMono-Regular.ttf
 	monoRegular []byte
-	//go:embed fonts/JetBrainsMono-Medium.ttf
+	//go:embed assets/fonts/JetBrainsMono-Medium.ttf
 	monoMedium []byte
-	//go:embed fonts/JetBrainsMono-SemiBold.ttf
+	//go:embed assets/fonts/JetBrainsMono-SemiBold.ttf
 	monoSemiBold []byte
 )
 
@@ -188,7 +188,7 @@ func basePalette(dark bool, ac *accent, transparency float64) palette {
 			track:          ui.RGBA(255, 255, 255, 0.07),
 			segSel:         ui.RGBA(255, 255, 255, 0.16),
 			segShadow:      ui.RGBA(0, 0, 0, 0.25),
-			checkBorder:    ui.RGBA(220, 222, 232, 0.36),
+			checkBorder:    ui.RGBA(220, 222, 232, 0.26),
 			checkBg:        ui.RGBA(255, 255, 255, 0.04),
 			rowHover:       ui.RGBA(255, 255, 255, 0.06),
 			chip:           ui.RGBA(255, 255, 255, 0.09),
@@ -218,7 +218,7 @@ func basePalette(dark bool, ac *accent, transparency float64) palette {
 		track:          ui.RGBA(118, 120, 132, 0.11),
 		segSel:         ui.RGBA(255, 255, 255, 0.82),
 		segShadow:      ui.RGBA(0, 0, 0, 0.07),
-		checkBorder:    ui.RGBA(60, 62, 72, 0.34),
+		checkBorder:    ui.RGBA(60, 62, 72, 0.22),
 		checkBg:        ui.RGBA(255, 255, 255, 0.32),
 		rowHover:       ui.RGBA(255, 255, 255, 0.26),
 		chip:           ui.RGBA(118, 120, 132, 0.11),
