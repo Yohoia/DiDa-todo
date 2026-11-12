@@ -528,6 +528,11 @@ func TestSettingsPage(t *testing.T) {
 			t.Errorf("settings lack %q: %q", s, tt.Texts())
 		}
 	}
+	for _, s := range []string{"窗口置顶", "固定在桌面", "悬浮形态", "悬浮图标"} {
+		if tt.HasText(s) {
+			t.Errorf("settings still show removed option %q", s)
+		}
+	}
 	if tt.HasText("回去见墨菲") {
 		t.Fatal("the list still shows behind the settings")
 	}
@@ -624,7 +629,7 @@ func TestTransparencySlider(t *testing.T) {
 }
 
 func TestOldSettingsGetDefaults(t *testing.T) {
-	d := &Data{Groups: []*Group{{ID: "g", Name: "工作"}}, Settings: &Settings{AlwaysOnTop: true, Shortcut: "Alt+Space"}}
+	d := &Data{Groups: []*Group{{ID: "g", Name: "工作"}}, Settings: &Settings{Shortcut: "Alt+Space"}}
 	d.normalize()
 	s := d.Settings
 	if s.Title != "logo" || s.Language != langZh || s.Accent != defaultAccent || s.Transparency != 0.6 || s.Scale != "compact" {
@@ -738,15 +743,6 @@ func TestDraggingFloaterDoesNotExpand(t *testing.T) {
 	}
 }
 
-func TestIconFloaterShowsBadge(t *testing.T) {
-	a, _, _ := testApp(t)
-	a.data.Settings.Float = floatIcon
-	ft := ui.NewTester(a.floatView, iconSize, iconSize)
-	if !ft.HasText("3") {
-		t.Fatalf("icon lacks the badge: %q", ft.Texts())
-	}
-}
-
 func TestDimsWhenPointerLeaves(t *testing.T) {
 	a, clock, tt := testApp(t)
 	tt.Move(100, 200)
@@ -848,10 +844,9 @@ func TestPinToDesktop(t *testing.T) {
 	if !a.data.Settings.Pinned || len(pins) != 1 || !pins[0] {
 		t.Fatalf("pinned %v, pins %v after the pin", a.data.Settings.Pinned, pins)
 	}
-	// Keeping it above the others frees it from the desktop.
-	a.setAlwaysOnTop(true)
+	a.setPinned(false)
 	if a.data.Settings.Pinned || len(pins) != 2 || pins[1] {
-		t.Fatalf("pinned %v, pins %v after keep on top", a.data.Settings.Pinned, pins)
+		t.Fatalf("pinned %v, pins %v after unpinning", a.data.Settings.Pinned, pins)
 	}
 	a.setPinned(true)
 	// Escape leaves a widget on the desktop.

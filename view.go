@@ -123,6 +123,14 @@ func (a *app) view(c *ui.Context) {
 	}
 }
 
+// undoToast leaves a brief opportunity to restore a deletion.
+func (a *app) undoToast(c *ui.Context, message string, undo func()) {
+	c.AddToast(ui.Toast{
+		ID: message, Title: message, Timeout: 3 * time.Second,
+		Action: a.tr("undo"), OnAction: undo,
+	})
+}
+
 // shortcuts are the window's keys.
 func (a *app) shortcuts(c *ui.Context) {
 	if c.Shortcut(ui.Cmd, ui.KeyComma) {
@@ -471,7 +479,7 @@ func (a *app) group(c *ui.Context, g *Group, tasks []*Task, status Status) {
 			if menu.Item(a.tr("group.delete")).Chosen() {
 				a.later(func() {
 					undo := a.deleteGroup(g)
-					c.ToastAction(a.tr("group.deleted", g.Name), a.tr("undo"), undo)
+					a.undoToast(c, a.tr("group.deleted", g.Name), undo)
 				})
 			}
 		})
@@ -561,7 +569,7 @@ func (a *app) swipeActions(t *Task, status Status) []swipeAction {
 	p := a.pal
 	del := swipeAction{a.tr("delete"), p.red, func(c *ui.Context) {
 		undo := a.deleteTask(t)
-		c.ToastAction(a.tr("task.deleted", t.Title), a.tr("undo"), undo)
+		a.undoToast(c, a.tr("task.deleted", t.Title), undo)
 	}}
 	restore := swipeAction{a.tr("task.restore"), p.blue, func(*ui.Context) { a.moveTask(t, StatusTodo) }}
 	cancel := swipeAction{a.tr("task.cancel"), p.red, func(*ui.Context) { a.moveTask(t, StatusCanceled) }}
@@ -769,7 +777,7 @@ func (a *app) taskMenu(c *ui.Context, menu *ui.Menu, t *Task, status Status) {
 	if menu.Item(a.tr("delete")).Chosen() {
 		a.later(func() {
 			undo := a.deleteTask(t)
-			c.ToastAction(a.tr("task.deleted", t.Title), a.tr("undo"), undo)
+			a.undoToast(c, a.tr("task.deleted", t.Title), undo)
 		})
 	}
 }
@@ -797,7 +805,7 @@ func (a *app) subtaskRow(c *ui.Context, t *Task, s *Subtask) {
 		if menu.Item(a.tr("delete")).Chosen() {
 			a.later(func() {
 				undo := a.deleteSubtask(t, s)
-				c.ToastAction(a.tr("task.deleted", s.Title), a.tr("undo"), undo)
+				a.undoToast(c, a.tr("task.deleted", s.Title), undo)
 			})
 		}
 	})
@@ -821,18 +829,18 @@ func (a *app) subtaskRow(c *ui.Context, t *Task, s *Subtask) {
 		a.removeButton(c, func() {
 			a.later(func() {
 				undo := a.deleteSubtask(t, s)
-				c.ToastAction(a.tr("task.deleted", s.Title), a.tr("undo"), undo)
+				a.undoToast(c, a.tr("task.deleted", s.Title), undo)
 			})
 		})
 	})
 }
 
-// checkbox draws DiDa's check box, filled with the accent once checked;
+// checkbox draws DiDa's round check box, filled with the accent once checked;
 // toggle gets its bounds, for the burst.
 func (a *app) checkbox(c *ui.Context, done bool, toggle func(r ui.Rect)) {
 	p := a.pal
 	size := a.m.check
-	b := ui.ButtonBase(c.Key("check")).Size(size, size).Radius(size * 0.3).Center().Label(a.tr("check")).Shrink(0)
+	b := ui.ButtonBase(c.Key("check")).Size(size, size).Radius(size / 2).Center().Label(a.tr("check")).Shrink(0)
 	if done {
 		b.Background(p.accent).Border(1.5, p.accent)
 	} else {

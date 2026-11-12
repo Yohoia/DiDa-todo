@@ -82,7 +82,6 @@ func (a *app) ready() {
 		Vibrancy:          glassFor(a.data.Settings.Glass),
 		VibrancyTint:      tintCSS(accentByName(a.data.Settings.Accent)),
 		CornerRadius:      24,
-		AlwaysOnTop:       a.data.Settings.AlwaysOnTop && !a.data.Settings.Pinned,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
 		Content:           ui.View(a.view),
@@ -118,7 +117,7 @@ func (a *app) ready() {
 			a.unpin()
 			a.unpin = nil
 		}
-		a.win.SetAlwaysOnTop(a.data.Settings.AlwaysOnTop)
+		a.win.SetAlwaysOnTop(false)
 	}
 	if a.data.Settings.Pinned {
 		a.unpin = pinToDesktop(a.win)
@@ -170,9 +169,6 @@ func (a *app) setAppMenu() {
 			}},
 			{Label: a.tr("desk"), Accelerator: "CmdOrCtrl+Shift+P", Click: func(*mygo.MenuItem, *mygo.Window) {
 				a.win.Update(func() { a.setPinned(!a.data.Settings.Pinned) })
-			}},
-			{Label: a.tr("pin"), Click: func(*mygo.MenuItem, *mygo.Window) {
-				a.win.Update(func() { a.setAlwaysOnTop(!a.data.Settings.AlwaysOnTop) })
 			}},
 			mygo.Separator(),
 			{Role: mygo.RoleClose},
@@ -358,11 +354,6 @@ func (a *app) rebuildTrayMenu() {
 				v := item.Checked
 				a.win.Update(func() { a.setPinned(v) })
 			}},
-		{ID: "pin", Label: a.tr("pin"), Type: mygo.MenuItemCheckbox, Checked: s.AlwaysOnTop && !s.Pinned,
-			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
-				v := item.Checked
-				a.win.Update(func() { a.setAlwaysOnTop(v) })
-			}},
 		{Label: a.tr("shortcut"), Submenu: shortcutItems},
 		{ID: "login", Label: a.tr("login"), Type: mygo.MenuItemCheckbox, Checked: a.openAtLogin,
 			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
@@ -380,9 +371,6 @@ func (a *app) syncTrayMenu() {
 		return
 	}
 	s := a.data.Settings
-	if it := a.trayMenu.ItemByID("pin"); it != nil {
-		it.SetChecked(s.AlwaysOnTop && !s.Pinned)
-	}
 	if it := a.trayMenu.ItemByID("desk"); it != nil {
 		it.SetChecked(s.Pinned)
 	}

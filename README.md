@@ -34,7 +34,7 @@ Built with Go and the native UI of [MyGo](https://github.com/egoist/mygo): no we
 - **Input bar from a handle:** click or pull up the handle at the bottom to show the input bar, then press Return to add a task. A drop-down chooses its group.
 - **Menu bar and Dock:** DiDa has a menu bar icon as well as its Dock icon. Click the menu bar icon to show or hide the window, or right-click it for its menu. Closing the window hides it, and DiDa keeps running.
 - **Global shortcut:** <kbd>⌥ Space</kbd> shows and hides DiDa from any app by default. You can change it or turn it off.
-- **Keep on top:** the window stays above other windows by default. The pin button, the tray menu and <kbd>⇧⌘P</kbd> each turn this on or off.
+- **Pin to desktop:** keep the window on the desktop beneath other apps. The pin button, the tray menu and <kbd>⇧⌘P</kbd> each turn this on or off.
 - **Settings page:**
   - Title bar shows the DiDa logo or today's date (`October 29, Thursday`)
   - 中文 / English
@@ -85,7 +85,7 @@ DIDA_SCREENSHOTS=1 go test -run TestScreenshots
 | <kbd>⇧⌘ N</kbd> | New group |
 | <kbd>⌘ 1</kbd> – <kbd>⌘ 4</kbd> | To-do, Later, Done, Canceled |
 | <kbd>⌘ ,</kbd> | Settings |
-| <kbd>⇧⌘ P</kbd> | Keep the window on top, or not |
+| <kbd>⇧⌘ P</kbd> | Pin to the desktop, or unpin |
 | <kbd>Return</kbd> | Save the task or the name being edited |
 | <kbd>Esc</kbd> | Cancel an edit, close the input bar, close swiped rows, leave the settings, hide the window |
 | <kbd>⌘ W</kbd> | Hide the window |
@@ -159,7 +159,7 @@ The fonts' licenses are in [`resources/licenses`](resources/licenses) and ship i
 - **底部输入栏**：点一下底部把手或往上拉就会弹出，回车保存，下拉菜单选择分组。
 - **菜单栏和 Dock**：左键点菜单栏图标显示或隐藏窗口，右键打开菜单。关闭窗口只是隐藏，不会退出。
 - **全局快捷键**：默认 <kbd>⌥ Space</kbd>，在任何应用里都能呼出 DiDa，可以更换或关闭。
-- **窗口置顶**：默认开启，图钉按钮、托盘菜单或 <kbd>⇧⌘P</kbd> 都能切换。
+- **固定桌面**：将窗口固定在桌面，位于其他应用下方，图钉按钮、托盘菜单或 <kbd>⇧⌘P</kbd> 都能切换。
 - **设置页**：
   - 标题栏显示 DiDa Logo 或当天日期
   - 中文 / English
@@ -188,7 +188,7 @@ go tool mygo build   # 打包成 .app 和 .dmg
 
 ### 常用快捷键
 
-<kbd>⌘N</kbd> 添加待办 · <kbd>⇧⌘N</kbd> 新建分组 · <kbd>⌘1–4</kbd> 切换状态 · <kbd>⌘,</kbd> 设置 · <kbd>⇧⌘P</kbd> 置顶 · <kbd>Esc</kbd> 取消、收起或隐藏
+<kbd>⌘N</kbd> 添加待办 · <kbd>⇧⌘N</kbd> 新建分组 · <kbd>⌘1–4</kbd> 切换状态 · <kbd>⌘,</kbd> 设置 · <kbd>⇧⌘P</kbd> 固定桌面 · <kbd>Esc</kbd> 取消、收起或隐藏
 
 ---
 

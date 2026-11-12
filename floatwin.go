@@ -14,7 +14,7 @@ const floatMargin = 12
 // small panel over every app and Space, which keeps the app in front out
 // of the way, as a click on it does not take the keyboard from it.
 func (a *app) setupFloater() {
-	size := floatSize(a.data.Settings.Float)
+	size := ballSize
 	a.floatWin = mygo.NewWindow(mygo.WindowOptions{
 		Title:             "DiDa",
 		Width:             size,
@@ -41,12 +41,6 @@ func (a *app) setupFloater() {
 
 	a.onShrink = a.showFloater
 	a.onExpand = a.hideFloater
-	a.onFloatStyle = func() {
-		size := floatSize(a.data.Settings.Float)
-		x, y := a.floatWin.Position()
-		a.floatWin.SetBounds(mygo.Rectangle{X: x, Y: y, Width: size, Height: size})
-		a.floatWin.Invalidate()
-	}
 	a.onQuit = mygo.App.Quit
 	a.moveFloat = func(dx, dy float32) {
 		x, y := a.floatWin.Position()
@@ -59,7 +53,7 @@ func (a *app) setupFloater() {
 // or at the window's top right corner the first time.
 func (a *app) showFloater() {
 	s := a.data.Settings
-	size := floatSize(s.Float)
+	size := ballSize
 	x, y := s.FloatX, s.FloatY
 	if x == 0 && y == 0 {
 		b := a.win.Bounds()
@@ -87,7 +81,7 @@ func (a *app) hideFloater() {
 // snapFloater moves the floater to the nearer side of its screen once it
 // is let go, and keeps where it went.
 func (a *app) snapFloater() {
-	size := floatSize(a.data.Settings.Float)
+	size := ballSize
 	x, y := a.floatWin.Position()
 	area := mygo.Screen.DisplayNearestPoint(mygo.Point{X: x + size/2, Y: y + size/2}).WorkArea
 	if x+size/2 < area.X+area.Width/2 {

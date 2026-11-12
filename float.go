@@ -1,51 +1,23 @@
 package main
 
 import (
-	_ "embed"
-	"log"
 	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// The floating forms DiDa can shrink to.
-const (
-	floatBall = "ball" // a diffuse ball showing how many tasks are left
-	floatIcon = "icon" // DiDa's app icon
-)
-
 const (
 	ballSize = 58
-	iconSize = 64
 	// dragSlop is how far the pointer moves before a press drags the
 	// floater rather than clicks it.
 	dragSlop = 4
 )
 
-//go:embed assets/app-icon-256.png
-var appIconPNG []byte
-
-var appIcon = func() *ui.Bitmap {
-	b, err := ui.DecodeBitmap(appIconPNG)
-	if err != nil {
-		log.Println("icon:", err)
-	}
-	return b
-}()
-
 // floatState is the floater's own: the press that may drag it.
 type floatState struct {
 	pressX, pressY float32 // where the press began, in the floater
 	dragging       bool
-}
-
-// floatSize is the floater's size for the style chosen.
-func floatSize(style string) int {
-	if style == floatIcon {
-		return iconSize
-	}
-	return ballSize
 }
 
 // floatView is the floater's window: a click opens DiDa again, a drag
@@ -62,7 +34,7 @@ func (a *app) floatView(c *ui.Context) {
 	c.SetTheme(&t)
 	c.Root().Background(ui.Transparent)
 
-	size := float32(floatSize(s.Float))
+	size := float32(ballSize)
 	body := ui.Box(c.Key("float")).Size(size, size).Center().Cursor(ui.CursorPointer).
 		Label(a.tr("float.open")).Description(a.tr("float.tip"))
 	body.HandleInput(func(ev ui.InputEvent) bool { return a.floatInput(ev) })
@@ -78,39 +50,14 @@ func (a *app) floatView(c *ui.Context) {
 			})
 		}
 		m.Separator()
-		if m.Item(a.tr("float.ball")).Radio(s.Float == floatBall).Chosen() {
-			a.later(func() { a.setFloatStyle(floatBall) })
-		}
-		if m.Item(a.tr("float.icon")).Radio(s.Float == floatIcon).Chosen() {
-			a.later(func() { a.setFloatStyle(floatIcon) })
-		}
-		m.Separator()
 		if m.Item(a.tr("tray.quit")).Chosen() {
 			a.later(a.quit)
 		}
 	})
 
 	hover := body.Hovered()
-	scale := float32(1)
-	switch {
-	case a.float.dragging:
-		scale = 1.06
-	case hover:
-		scale = 1.04
-	}
-	if s.Float == floatIcon {
-		body.AnimatePose(ui.Pose{Scale: scale}, ui.Snappy)
-	}
-
 	left := a.data.leftToDo()
 	body.Children(func() {
-		if s.Float == floatIcon {
-			ui.Image(c, appIcon).Size(size, size).Fit(ui.Contain).PassThrough()
-			if left > 0 {
-				a.floatBadge(c, p, left)
-			}
-			return
-		}
 		a.ball(c, p, size, left, hover)
 	})
 
@@ -195,18 +142,6 @@ func (a *app) ball(c *ui.Context, p palette, size float32, left int, hover bool)
 	})
 }
 
-// floatBadge is the count of tasks left on the icon's corner.
-func (a *app) floatBadge(c *ui.Context, p palette, n int) {
-	label := "99+"
-	if n < 100 {
-		label = itoa(n)
-	}
-	ui.Box(c.Key("badge")).Absolute().Top(2).Right(2).MinWidth(18).Height(18).Padding(0, 5).Radius(9).
-		Center().Background(p.accent).Border(1.5, ui.RGBA(255, 255, 255, 0.9)).PassThrough().Children(func() {
-		ui.Text(c, label).FontSize(10.5).FontWeight(600).TextColor(p.accentText).PassThrough()
-	})
-}
-
 // floatInput moves the floater with the pointer once a press moves past
 // the slop, and opens DiDa on a click.
 func (a *app) floatInput(ev ui.InputEvent) bool {
@@ -271,14 +206,6 @@ func (a *app) expand() {
 	a.collapsed = false
 	if a.onExpand != nil {
 		a.onExpand()
-	}
-}
-
-func (a *app) setFloatStyle(style string) {
-	a.data.Settings.Float = style
-	a.save()
-	if a.onFloatStyle != nil {
-		a.onFloatStyle()
 	}
 }
 

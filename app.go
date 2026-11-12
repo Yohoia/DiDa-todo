@@ -92,14 +92,13 @@ type app struct {
 	unpin      func()     // what frees the pinned window
 
 	// The floater, and the hooks main gives it to show and move windows.
-	collapsed    bool
-	float        floatState
-	onShrink     func()
-	onExpand     func()
-	onFloatStyle func()
-	onQuit       func()
-	moveFloat    func(dx, dy float32)
-	settleFloat  func()
+	collapsed   bool
+	float       floatState
+	onShrink    func()
+	onExpand    func()
+	onQuit      func()
+	moveFloat   func(dx, dy float32)
+	settleFloat func()
 
 	// dim is how faded the window is as the pointer stays away, from 0 to
 	// 1, and leftAt when the pointer left.
@@ -540,20 +539,6 @@ func (a *app) setShortcut(acc string) {
 		return
 	}
 	a.data.Settings.Shortcut = acc
-	a.save()
-}
-
-func (a *app) setAlwaysOnTop(v bool) {
-	if v && a.data.Settings.Pinned {
-		a.setPinned(false) // above the others is not on the desktop
-	}
-	a.data.Settings.AlwaysOnTop = v
-	if a.win != nil {
-		a.win.SetAlwaysOnTop(v)
-	}
-	if a.onSettings != nil {
-		a.syncTrayMenu()
-	}
 	a.save()
 }
 

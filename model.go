@@ -36,7 +36,6 @@ type Data struct {
 
 // Settings are the user's preferences.
 type Settings struct {
-	AlwaysOnTop bool `json:"alwaysOnTop"`
 	// Pinned keeps the window on the desktop as a widget: under every
 	// app, on every Space, where it was left, not moved or resized.
 	Pinned bool `json:"pinned,omitempty"`
@@ -58,8 +57,6 @@ type Settings struct {
 	Transparency float64 `json:"transparency"`
 	// Scale is the size of the interface: "compact", "default" or "large".
 	Scale string `json:"scale"`
-	// Float is what DiDa shrinks to: "ball" or "icon".
-	Float string `json:"float"`
 	// FloatX and FloatY are where the floater was left, in screen
 	// coordinates; both 0 until it was moved.
 	FloatX int `json:"floatX,omitempty"`
@@ -98,9 +95,6 @@ func (s *Settings) fill() {
 	}
 	if s.Scale == "" {
 		s.Scale = d.Scale
-	}
-	if s.Float != floatIcon {
-		s.Float = floatBall
 	}
 	if !s.DimSet {
 		s.DimAway, s.DimSet = d.DimAway, true
@@ -148,7 +142,6 @@ func newID() string {
 
 func defaultSettings() *Settings {
 	return &Settings{
-		AlwaysOnTop:  true,
 		Shortcut:     "Alt+Space",
 		Title:        "logo",
 		Language:     langZh,
@@ -157,7 +150,6 @@ func defaultSettings() *Settings {
 		Glass:        "frosted",
 		Transparency: 0.6,
 		Scale:        "compact",
-		Float:        floatBall,
 		DimAway:      true,
 		DimLevel:     0.35,
 		DimSet:       true,

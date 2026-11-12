@@ -57,10 +57,6 @@ var strs = map[string][2]string{
 	"handle.open":             {"添加待办", "Add task"},
 	"handle.close":            {"收起输入栏", "Hide input"},
 
-	"pin":     {"窗口置顶", "Keep on top"},
-	"pin.on":  {"已置顶（⇧⌘P）", "On top (⇧⌘P)"},
-	"pin.off": {"未置顶（⇧⌘P）", "Not on top (⇧⌘P)"},
-
 	"settings":       {"设置", "Settings"},
 	"settings.open":  {"设置（⌘,）", "Settings (⌘,)"},
 	"back":           {"返回", "Back"},
@@ -108,9 +104,6 @@ var strs = map[string][2]string{
 	"menu.hide":      {"隐藏 DiDa", "Hide DiDa"},
 	"menu.view":      {"显示", "View"},
 	"menu.window":    {"窗口", "Window"},
-	"float":          {"悬浮形态", "Floating form"},
-	"float.ball":     {"悬浮球", "Ball"},
-	"float.icon":     {"悬浮图标", "Icon"},
 	"float.shrink":   {"缩小为悬浮球（⌘M）", "Shrink to a floater (⌘M)"},
 	"float.open":     {"打开 DiDa", "Open DiDa"},
 	"float.tip":      {"点击展开，拖动移动", "Click to open, drag to move"},

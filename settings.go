@@ -24,9 +24,6 @@ func (a *app) settingsView(c *ui.Context) {
 				a.segmentRow(c, "glass", &s.Glass, []string{"frosted", "clear"}, []string{"glass.frosted", "glass.clear"})
 				a.divider(c)
 				a.transparencyRow(c)
-			})
-			a.section(c, "float", func() {
-				a.segmentRow(c, "float", &s.Float, []string{floatBall, floatIcon}, []string{"float.ball", "float.icon"})
 				a.divider(c)
 				away := s.DimAway
 				a.switchRow(c, "dim.away", &away, func() {
@@ -39,12 +36,6 @@ func (a *app) settingsView(c *ui.Context) {
 				}
 			})
 			a.section(c, "sec.general", func() {
-				desk := s.Pinned
-				a.switchRow(c, "desk", &desk, func() { a.setPinned(desk) })
-				a.divider(c)
-				pin := s.AlwaysOnTop && !s.Pinned
-				a.switchRow(c, "pin", &pin, func() { a.setAlwaysOnTop(pin) })
-				a.divider(c)
 				login := a.openAtLogin
 				a.switchRow(c, "login", &login, func() { a.setOpenAtLogin(login) })
 				a.divider(c)
