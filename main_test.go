@@ -158,6 +158,9 @@ func TestClickingCheckbox(t *testing.T) {
 	if !a.data.task("home").Done {
 		t.Fatal("clicking the check box did not check the task")
 	}
+	if a.composerTaskID != "" {
+		t.Fatal("clicking a checkbox should not select its task for editing")
+	}
 	if len(a.bursts) == 0 {
 		t.Fatal("checking a task should burst")
 	}
@@ -247,6 +250,201 @@ func TestComposerAddsSubtask(t *testing.T) {
 	}
 	if send.Done {
 		t.Fatal("a task with an unchecked subtask should not stay checked")
+	}
+}
+
+func TestComposerGroupMenuOpensAboveAndReturnsToDraft(t *testing.T) {
+	a, _, tt := testApp(t)
+	a.openComposer("")
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	groupLabel := a.tr("composer.group", "工作")
+	group, ok := tt.Find(groupLabel)
+	if !ok {
+		t.Fatal("no composer group button")
+	}
+	if err := tt.Click(groupLabel); err != nil {
+		t.Fatal(err)
+	}
+	newGroup, ok := tt.Find(a.tr("group.newMenu"))
+	if !ok || newGroup.Y+newGroup.H > group.Y {
+		t.Fatalf("group menu should open above its button: item %+v, button %+v", newGroup, group)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	tt.Type("买牛奶")
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	added := a.data.Tasks[len(a.data.Tasks)-1]
+	if added.Title != "买牛奶" || added.GroupID != "life" {
+		t.Fatalf("selection should return to input and save in 生活: %+v", added)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if err := tt.Click(a.tr("composer.group", "生活")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if !a.composerOpen || tt.HasText(a.tr("group.newMenu")) {
+		t.Fatalf("Escape should close the menu and keep the composer open: composer %v, menu %v, texts %v", a.composerOpen, a.composerGroupOpen, tt.Texts())
+	}
+}
+
+func TestComposerTimeEditingAndSaving(t *testing.T) {
+	a, clock, tt := testApp(t)
+	a.openComposer("")
+	tt.Frame()
+	tt.Advance(time.Second)
+	tt.Frame()
+	click := func(key string) {
+		t.Helper()
+		if err := tt.Click(a.tr(key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !tt.HasText("Hr.") || !tt.HasText("Min.") || a.composerTimeEditing {
+		t.Fatal("time summary should be visible without a clock button")
+	}
+	if _, ok := tt.Access(a.tr("composer.time.toggle")); ok {
+		t.Fatal("clock should be a decorative icon, not a button")
+	}
+	click("composer.time.edit")
+	if !tt.Focused(a.tr("composer.time.hour")) {
+		t.Fatal("editing should focus hours")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("2")
+	tt.Key(0, ui.KeyEnter)
+	if !tt.Focused(a.tr("composer.time.minute")) {
+		t.Fatal("Return from hours should focus minutes")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("30")
+	tt.Advance(300 * time.Millisecond)
+	tt.Frame()
+	click("composer.time.confirm")
+	if a.composerTimeEditing || a.composerHour != 2 || a.composerMinute != 30 {
+		t.Fatal("confirmation should return to summary with the entered time")
+	}
+	tt.Type("明天凌晨的待办")
+	tt.Key(0, ui.KeyEnter)
+	task := a.data.Tasks[len(a.data.Tasks)-1]
+	want := time.Date(2026, 11, 12, 2, 30, 0, 0, clock.now.Location())
+	if task.RemindAt == nil || !task.RemindAt.Equal(want) {
+		t.Fatalf("saved reminder %v, want %v", task.RemindAt, want)
+	}
+	if a.composerTimeOpen {
+		t.Fatal("next task should start without a reminder")
+	}
+}
+
+func TestComposerTimeValidationAndCancel(t *testing.T) {
+	a, _, tt := testApp(t)
+	a.openComposer("")
+	a.editComposerTime()
+	a.composerHourDraft, a.composerMinuteDraft = "24", "60"
+	tt.Frame()
+	if err := tt.Click(a.tr("composer.time.confirm")); err != nil {
+		t.Fatal(err)
+	}
+	if !a.composerTimeEditing || !tt.HasText(a.tr("composer.time.invalid")) {
+		t.Fatal("invalid time should remain editable with a validation message")
+	}
+	a.draft = "invalid reminder"
+	a.submitDraft()
+	if len(a.data.Tasks) != 3 {
+		t.Fatal("an invalid time should prevent task submission")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.composerTimeEditing || !a.composerOpen || a.composerHour != 9 {
+		t.Fatal("Escape should discard time edits without closing the composer")
+	}
+	if a.composerTimeOpen || !a.composerOpen {
+		t.Fatal("canceling the initial edit should leave the reminder unset")
+	}
+	a.submitDraft()
+	if task := a.data.Tasks[len(a.data.Tasks)-1]; task.RemindAt != nil {
+		t.Fatal("cleared reminder should not be saved")
+	}
+}
+
+func TestTaskSelectionLoadsAndUpdatesComposer(t *testing.T) {
+	a, _, tt := testApp(t)
+	task := a.data.task("home")
+	remind := time.Date(2026, 11, 20, 14, 30, 0, 0, time.UTC)
+	task.RemindAt = &remind
+	tt.Frame()
+	if tt.HasText("未设置") || !tt.HasText("14:30") {
+		t.Fatal("rows should only show configured reminder times")
+	}
+	if err := tt.Click(task.Title); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	tt.Frame()
+	if a.composerTaskID != task.ID || a.draft != task.Title || a.composerGroup != "life" || !a.composerTimeOpen || a.composerHour != 14 || a.composerMinute != 30 {
+		t.Fatal("click should load the task's title, category and time")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("带墨菲回家")
+	if err := tt.Click(a.tr("composer.group", "生活")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyHome)
+	tt.Key(0, ui.KeyEnter)
+	a.composerHour, a.composerMinute = 16, 45
+	if err := tt.Click(a.tr("composer.save")); err != nil {
+		t.Fatal(err)
+	}
+	want := time.Date(2026, 11, 20, 16, 45, 0, 0, time.UTC)
+	if len(a.data.Tasks) != 3 || task.Title != "带墨菲回家" || task.GroupID != "work" || task.RemindAt == nil || !task.RemindAt.Equal(want) {
+		t.Fatalf("saving should update the existing task and preserve its reminder date: %+v", task)
+	}
+	// Repeated saves keep the same identity and do not add a second task.
+	tt.Key(0, ui.KeyEnter)
+	if len(a.data.Tasks) != 3 {
+		t.Fatal("saving an edit twice created a duplicate task")
+	}
+	if err := tt.RightClick(a.tr("composer.time.edit")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.ChooseMenuItem(a.tr("remind.none")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyEnter)
+	if task.RemindAt != nil || tt.HasText("16:45") {
+		t.Fatal("clearing and saving should remove the row's reminder")
+	}
+	if err := tt.Click("把数据传回地球"); err != nil {
+		t.Fatal(err)
+	}
+	if a.composerTaskID != "send" || a.draft != "把数据传回地球" || a.composerTimeOpen {
+		t.Fatal("switching tasks should replace the draft and clear the old time")
+	}
+	a.openComposer("")
+	if a.composerTaskID != "" || a.draft != "" || a.composerTimeOpen {
+		t.Fatal("new task mode should not retain the selected task")
+	}
+}
+
+func TestClosingTaskEditDiscardsDraft(t *testing.T) {
+	a, _, tt := testApp(t)
+	task := a.data.task("send")
+	a.openTaskComposer(task)
+	a.draft = "未保存的修改"
+	a.closeComposer()
+	if task.Title != "把数据传回地球" || a.draft != "" {
+		t.Fatal("closing an edit should discard its draft")
+	}
+	a.openTaskComposer(task)
+	a.deleteTask(task)
+	tt.Frame()
+	if a.composerOpen || a.composerTaskID != "" {
+		t.Fatal("deleting the edited task should close its editor")
 	}
 }
 

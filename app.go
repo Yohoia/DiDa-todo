@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,12 +39,24 @@ type app struct {
 	swipeAt    map[string]time.Time
 	swipeOwner string
 
-	composerOpen   bool
-	composerGroup  string // the group new tasks go to
-	composerParent string // the task new subtasks go to, when adding one
-	draft          string
-	draftHandle    ui.Handle
-	focusDraft     bool
+	composerOpen         bool
+	composerGroup        string // the group new tasks go to
+	composerParent       string // the task new subtasks go to, when adding one
+	composerTaskID       string // the existing task being edited; empty adds a task
+	composerGroupOpen    bool
+	draft                string
+	draftHandle          ui.Handle
+	focusDraft           bool
+	composerTimeOpen     bool
+	composerTimeEditing  bool
+	composerHour         int
+	composerMinute       int
+	composerHourDraft    string
+	composerMinuteDraft  string
+	composerTimeError    bool
+	focusComposerHour    bool
+	composerHourHandle   ui.Handle
+	composerMinuteHandle ui.Handle
 
 	// 搜索状态
 	searchOpen   bool
@@ -50,11 +64,13 @@ type app struct {
 	searchHandle ui.Handle
 	focusSearch  bool
 
-	// 日期选择器状态
-	datePickerOpen   bool
-	datePickerTaskID string       // 正在编辑日期的任务 ID
-	datePickerDate   *time.Time   // 当前选中的日期
-	datePickerHandle ui.Handle
+	// 时间编辑器状态
+	timeEditTaskID       string // 正在编辑时间的任务 ID
+	timeEditHour         string // 编辑中的小时
+	timeEditMinute       string // 编辑中的分钟
+	timeEditOpen         bool   // 时间编辑面板是否打开
+	timeEditHourHandle   ui.Handle
+	timeEditMinuteHandle ui.Handle
 
 	handleDY    float32
 	handleMoved bool
@@ -195,6 +211,9 @@ func (a *app) deleteTask(t *Task) (undo func()) {
 		return func() {}
 	}
 	a.data.Tasks = slices.Delete(a.data.Tasks, i, i+1)
+	if a.composerTaskID == t.ID {
+		a.closeComposer()
+	}
 	delete(a.swipes, t.ID)
 	a.save()
 	return func() {
@@ -251,6 +270,9 @@ func (a *app) deleteGroup(g *Group) (undo func()) {
 		return false
 	})
 	a.data.Groups = slices.Delete(a.data.Groups, gi, gi+1)
+	if a.composerTaskID != "" && a.data.task(a.composerTaskID) == nil {
+		a.closeComposer()
+	}
 	if a.composerGroup == g.ID {
 		a.composerGroup = ""
 	}
@@ -265,14 +287,105 @@ func (a *app) deleteGroup(g *Group) (undo func()) {
 // ---- composer ----
 
 func (a *app) openComposer(parentID string) {
+	if a.composerTaskID != "" {
+		a.draft = ""
+		a.resetComposerTime()
+	}
+	a.composerTaskID = ""
+	a.composerGroupOpen = false
+	if parentID != a.composerParent {
+		a.resetComposerTime()
+	}
 	a.composerOpen = true
 	a.composerParent = parentID
 	a.focusDraft = true
 }
 
+func (a *app) openTaskComposer(t *Task) {
+	if a.composerTaskID == t.ID && a.composerOpen {
+		a.focusDraft = true
+		return
+	}
+	if a.edit.key != "" {
+		a.finishEdit(true)
+	}
+	a.resetComposerTime()
+	a.composerOpen = true
+	a.composerParent = ""
+	a.composerTaskID = t.ID
+	a.composerGroup = t.GroupID
+	a.composerGroupOpen = false
+	a.draft = t.Title
+	if t.RemindAt != nil {
+		a.composerTimeOpen = true
+		a.composerHour, a.composerMinute = t.RemindAt.Hour(), t.RemindAt.Minute()
+	}
+	a.focusDraft = true
+}
+
 func (a *app) closeComposer() {
+	if a.composerTaskID != "" {
+		a.draft = ""
+	}
+	a.composerTaskID = ""
+	a.composerGroupOpen = false
 	a.composerOpen = false
 	a.composerParent = ""
+	a.resetComposerTime()
+}
+
+func (a *app) resetComposerTime() {
+	a.composerTimeOpen = false
+	a.composerTimeEditing = false
+	a.composerTimeError = false
+	a.focusComposerHour = false
+}
+
+func (a *app) editComposerTime() {
+	if !a.composerTimeOpen {
+		now := a.now()
+		a.composerHour, a.composerMinute = now.Hour(), now.Minute()
+	}
+	a.composerHourDraft = strconv.Itoa(a.composerHour)
+	a.composerMinuteDraft = strconv.Itoa(a.composerMinute)
+	a.composerTimeEditing = true
+	a.composerTimeError = false
+	a.focusComposerHour = true
+}
+
+func (a *app) confirmComposerTime() bool {
+	hour, errH := strconv.Atoi(a.composerHourDraft)
+	minute, errM := strconv.Atoi(a.composerMinuteDraft)
+	if errH != nil || errM != nil || hour < 0 || hour > 23 || minute < 0 || minute > 59 {
+		a.composerTimeError = true
+		return false
+	}
+	a.composerHour, a.composerMinute = hour, minute
+	a.composerTimeOpen = true
+	a.composerTimeEditing = false
+	a.composerTimeError = false
+	a.focusDraft = true
+	return true
+}
+
+// composerReminder preserves an existing reminder's date while its time is edited.
+func (a *app) composerReminder(existing *time.Time) *time.Time {
+	if !a.composerTimeOpen {
+		return nil
+	}
+	base := a.now()
+	if existing != nil {
+		base = *existing
+		if base.Hour() == a.composerHour && base.Minute() == a.composerMinute {
+			remind := base
+			return &remind
+		}
+	}
+	remind := time.Date(base.Year(), base.Month(), base.Day(), a.composerHour, a.composerMinute, 0, 0, base.Location())
+	if existing == nil && !remind.After(a.now()) {
+		remind = remind.AddDate(0, 0, 1)
+	}
+	return &remind
 }
 
 // targetGroup is the group new tasks go to, made when there is none.
@@ -295,6 +408,24 @@ func (a *app) submitDraft() {
 	if title == "" {
 		return
 	}
+	if a.composerTimeEditing && !a.confirmComposerTime() {
+		return
+	}
+	if a.composerTaskID != "" {
+		task := a.data.task(a.composerTaskID)
+		if task == nil {
+			a.closeComposer()
+			return
+		}
+		task.Title = title
+		task.GroupID = a.targetGroup().ID
+		task.RemindAt = a.composerReminder(task.RemindAt)
+		a.draft = title
+		a.save()
+		a.scheduleReminder(task)
+		a.focusDraft = true
+		return
+	}
 	now := a.now()
 	if parent := a.data.task(a.composerParent); parent != nil {
 		parent.Subtasks = append(parent.Subtasks, &Subtask{ID: newID(), Title: title})
@@ -306,10 +437,14 @@ func (a *app) submitDraft() {
 	}
 	g := a.targetGroup()
 	g.Collapsed = false
-	a.data.Tasks = append(a.data.Tasks, &Task{
+	task := &Task{
 		ID: newID(), Title: title, GroupID: g.ID, Status: StatusTodo, CreatedAt: now,
-	})
+	}
+	task.RemindAt = a.composerReminder(nil)
+	a.scheduleReminder(task)
+	a.data.Tasks = append(a.data.Tasks, task)
 	a.draft = ""
+	a.resetComposerTime()
 	a.setTab(0)
 	a.save()
 }
@@ -357,7 +492,7 @@ func (a *app) startGroupEdit(g *Group) {
 }
 
 func (a *app) startTaskEdit(t *Task) {
-	a.startEdit("t:"+t.ID, t.Title, func(v string) { a.renameTask(t, v) })
+	a.openTaskComposer(t)
 }
 
 func (a *app) startSubtaskEdit(t *Task, s *Subtask) {
@@ -464,4 +599,44 @@ func (a *app) scheduleReminder(t *Task) {
 func (a *app) sendNotification(t *Task) {
 	// TODO: 实现 macOS 原生通知
 	// 这需要在 main.go 中通过 mygo 的通知 API 实现
+}
+
+// openTimeEditor opens the time editor for a task
+func (a *app) openTimeEditor(taskID string) {
+	a.timeEditTaskID = taskID
+	a.timeEditOpen = true
+
+	// Load current time if exists
+	if t := a.data.task(taskID); t != nil && t.RemindAt != nil {
+		a.timeEditHour = fmt.Sprintf("%d", t.RemindAt.Hour())
+		a.timeEditMinute = fmt.Sprintf("%d", t.RemindAt.Minute())
+	} else {
+		now := a.now()
+		a.timeEditHour = fmt.Sprintf("%d", now.Hour())
+		a.timeEditMinute = fmt.Sprintf("%d", now.Minute())
+	}
+}
+
+// closeTimeEditor closes the time editor
+func (a *app) closeTimeEditor() {
+	a.timeEditOpen = false
+	a.timeEditTaskID = ""
+}
+
+// confirmTimeEdit saves the edited time
+func (a *app) confirmTimeEdit() {
+	if t := a.data.task(a.timeEditTaskID); t != nil {
+		hour, errH := strconv.Atoi(a.timeEditHour)
+		minute, errM := strconv.Atoi(a.timeEditMinute)
+
+		// Validate
+		if errH != nil || errM != nil || hour < 0 || hour > 23 || minute < 0 || minute > 59 {
+			return
+		}
+
+		now := a.now()
+		remind := time.Date(now.Year(), now.Month(), now.Day(), hour, minute, 0, 0, now.Location())
+		a.setTaskReminder(t, &remind)
+	}
+	a.closeTimeEditor()
 }

@@ -24,6 +24,11 @@ var (
 		Enter:     &ui.Motion{Y: 18},
 		Exit:      &ui.Motion{Y: 18},
 	}
+	composerTimeMotion = ui.ElementTransition{
+		Duration: 220 * time.Millisecond,
+		Enter:    &ui.Motion{X: 12, Collapse: true},
+		Exit:     &ui.Motion{X: 12, Collapse: true},
+	}
 	pageMotion = ui.ElementTransition{
 		Animation:  &ui.Snappy,
 		Enter:      &ui.Motion{X: 24},
@@ -105,6 +110,7 @@ func (a *app) view(c *ui.Context) {
 			})
 		})
 	})
+
 	a.burstLayer(c)
 
 	for len(a.deferred) > 0 {
@@ -154,8 +160,18 @@ func (a *app) shortcuts(c *ui.Context) {
 			a.setTab(i)
 		}
 	}
-	if c.Shortcut(0, ui.KeyEscape) {
+	c.OnShortcut(0, ui.KeyEscape, func() {
 		switch {
+		case a.composerGroupOpen:
+			a.composerGroupOpen = false
+			a.focusDraft = true
+		case a.composerTimeEditing:
+			a.composerTimeEditing = false
+			a.composerTimeError = false
+			a.focusDraft = true
+		case a.composerTimeOpen:
+			a.resetComposerTime()
+			a.focusDraft = true
 		case a.edit.key != "":
 			a.finishEdit(false)
 		case a.composerOpen:
@@ -165,7 +181,7 @@ func (a *app) shortcuts(c *ui.Context) {
 		case !a.data.Settings.Pinned: // a widget stays on the desktop
 			a.hideWindow()
 		}
-	}
+	})
 }
 
 // toggleDark switches between light and dark, away from the system's.
@@ -595,15 +611,16 @@ func (a *app) taskRow(c *ui.Context, t *Task, status Status) {
 			a.claimSwipe(t.ID)
 		}
 		reveal := max(-row.DragOffset().X, 0)
-		if row.Hovered() && reveal == 0 && !editing {
+		if (row.Hovered() || a.composerTaskID == t.ID) && reveal == 0 && !editing {
 			row.Background(p.rowHover)
 		}
 		row.Transition(ui.ElementTransition{Colors: true, Duration: 120 * time.Millisecond})
-		if row.Clicked() && off.X != 0 {
-			*off = ui.Point{}
-		}
-		if row.DoubleClicked() && !editing {
-			a.startTaskEdit(t)
+		if row.Clicked() && !editing {
+			if off.X != 0 {
+				*off = ui.Point{}
+			} else {
+				a.later(func() { a.openTaskComposer(t) })
+			}
 		}
 		row.ContextMenu(func(menu *ui.Menu) { a.taskMenu(c, menu, t, status) })
 
@@ -883,99 +900,208 @@ func (a *app) composer(c *ui.Context) {
 	p := a.pal
 	m := a.m
 	parent := a.data.task(a.composerParent)
-	box := ui.Row(c.Key("composer")).FillWidth().Margin(6, 0, 2, 0).Padding(4, 4, 4, 12).Gap(6).
-		Radius(12).Background(p.composerBg).Border(1, p.composerBorder).AlignItems(ui.Center).
+	box := ui.Column(c.Key("composer")).FillWidth().Margin(6, 0, 2, 0).Padding(8).Gap(4).
+		Radius(12).Background(p.composerBg).Border(1, p.composerBorder).AlignItems(ui.Start).Shrink(0).
 		Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.05)).Transition(composerMotion)
 	box.Children(func() {
+		ui.Row(c.Key("composer-tools")).FillWidth().Gap(6).AlignItems(ui.Center).Children(func() {
+			var groupMenu ui.MenuParts
+			var chip ui.Element
+			if parent == nil {
+				groupMenu = ui.MenuBase(c.Key("group"), &a.composerGroupOpen)
+				chip = groupMenu.Trigger
+			} else {
+				chip = ui.ButtonBase(c.Key("group"))
+			}
+			chip.Height(28).MaxWidthPercent(100).
+				Padding(4, 7, 4, 9).Gap(4).Radius(8).AlignItems(ui.Center).Shrink(1).MinWidth(48)
+			if parent == nil {
+				chip.MaxWidth(110)
+			}
+			if chip.Hovered() {
+				chip.Background(p.chipHover)
+			} else {
+				chip.Background(p.chip)
+			}
+			if parent != nil {
+				chip.Label(a.tr("composer.toTask"))
+				chip.Children(func() {
+					ui.Text(c, a.tr("composer.sub")).FontSize(m.small).TextColor(p.text)
+					ui.Icon(c, iconX).FontSize(m.small - 1).TextColor(p.muted)
+				})
+				if chip.Clicked() {
+					a.composerParent = ""
+					a.focusDraft = true
+				}
+			} else {
+				name := a.tr("group.default")
+				if g := a.data.group(a.composerGroup); g != nil {
+					name = g.Name
+				} else if len(a.data.Groups) > 0 {
+					name = a.data.Groups[0].Name
+				}
+				chip.Label(a.tr("composer.group", name))
+				chip.Children(func() {
+					ui.Text(c, name).FontSize(m.small).TextColor(p.text).SingleLine().MaxWidth(180).Shrink(1)
+					ui.Icon(c, iconChevron).Rotate(180).FontSize(m.small - 1).TextColor(p.muted).Shrink(0)
+				})
+				groupMenu.Popup(func(panel ui.Element) {
+					base := p.tint
+					base.A = 255
+					background := p.composerBg.Over(base).Alpha(0.94)
+					panel.AttachTo(chip, ui.AnchorTopStart, ui.AnchorBottomStart).Margin(0, 0, 6, 0).
+						Width(136).MaxHeight(260).Padding(8).Gap(4).Radius(12).Background(background).Border(1, p.composerBorder).
+						Shadow(0, 4, 16, 0, ui.RGBA(0, 0, 0, 0.05)).Scrollbars(false)
+					for _, g := range a.data.Groups {
+						selected := g.ID == a.composerGroup
+						item := groupMenu.RadioItem(selected).FillWidth().MinHeight(28).Padding(5, 8).
+							Gap(6).Radius(8).AlignItems(ui.Center).Label(g.Name)
+						if item.Highlighted() {
+							item.Background(p.chipHover)
+						} else if selected {
+							item.Background(p.chip)
+						}
+						item.Children(func() {
+							ui.Text(c, g.Name).FontSize(m.small).TextColor(p.text).Grow(1).Shrink(1).SingleLine()
+							if selected {
+								ui.Icon(c, iconCheck).FontSize(12).TextColor(p.text).Shrink(0)
+							}
+						})
+						if item.Clicked() {
+							a.composerGroup = g.ID
+							a.focusDraft = true
+						}
+					}
+					ui.Box(c.Key("divider")).FillWidth().Height(1).Margin(3, 4).Background(p.divider)
+					add := groupMenu.Item().FillWidth().Height(28).Radius(8).
+						Center().Label(a.tr("group.newMenu"))
+					if add.Highlighted() {
+						add.Background(p.chipHover)
+					}
+					add.Children(func() {
+						ui.Icon(c, iconPlus).FontSize(14).TextColor(p.muted)
+					})
+					if add.Clicked() {
+						a.later(func() {
+							g := a.newGroup()
+							a.composerGroup = g.ID
+						})
+					}
+				})
+			}
+			if parent == nil {
+				ui.Spacer(c)
+				a.composerTime(c)
+			}
+		})
+		if a.composerTimeError {
+			ui.Text(c, a.tr("composer.time.invalid")).FontSize(m.small).TextColor(p.red)
+		}
+
 		placeholder := a.tr("composer.placeholder")
 		if parent != nil {
 			placeholder = a.tr("composer.subPlaceholder", parent.Title)
 		}
-		in := ui.TextInputBase(c.Key("draft"), &a.draft).Bind(&a.draftHandle).Grow(1).Shrink(1).
-			FontSize(m.task).TextColor(p.text).CaretColor(p.accent).Placeholder(placeholder).Label(a.tr("composer.label"))
-		if a.focusDraft {
-			a.focusDraft = false
-			a.draftHandle.Focus(c)
-		}
-		if in.Submitted() {
-			a.submitDraft()
-		}
-		if in.Shortcut(0, ui.KeyEscape) {
-			a.closeComposer()
-		}
+		ui.Row(c.Key("composer-content")).FillWidth().Gap(4).AlignItems(ui.Center).Children(func() {
+			in := ui.TextInputBase(c.Key("draft"), &a.draft).Bind(&a.draftHandle).Grow(1).Shrink(1).MinWidth(0).MinHeight(32).Padding(4).
+				FontSize(m.task).TextColor(p.text).CaretColor(p.accent).Placeholder(placeholder).Label(a.tr("composer.label"))
+			if a.focusDraft {
+				a.focusDraft = false
+				a.draftHandle.Focus(c)
+			}
+			if in.Submitted() {
+				a.later(a.submitDraft)
+			}
+			label := a.tr("composer.add")
+			if a.composerTaskID != "" {
+				label = a.tr("composer.save")
+			}
+			save := ui.ButtonBase(c.Key("save")).Size(28, 28).Radius(8).Center().Shrink(0).Label(label).Tooltip(label)
+			if save.Hovered() {
+				save.Background(p.chipHover)
+			}
+			save.Children(func() { ui.Icon(c, iconReturn).FontSize(16).TextColor(p.text) })
+			if save.Clicked() {
+				a.later(a.submitDraft)
+			}
+		})
+	})
+}
 
-		chip := ui.ButtonBase(c.Key("group")).Padding(4, 7, 4, 9).Gap(4).Radius(8).AlignItems(ui.Center).Shrink(0)
-		if chip.Hovered() {
-			chip.Background(p.chipHover)
+// composerTime keeps the two units in place as the summary becomes editable.
+func (a *app) composerTime(c *ui.Context) {
+	p, m := a.pal, a.m
+	size := m.small
+	background := p.text.Alpha(0.045)
+	if p.dark {
+		background = p.text.Alpha(0.08)
+	}
+	ui.Row(c.Key("composer-time")).Height(28).Shrink(0).Clip().Transition(composerTimeMotion).Children(func() {
+		var row ui.Element
+		if a.composerTimeEditing {
+			row = ui.Row(c.Key("values"))
 		} else {
-			chip.Background(p.chip)
+			row = ui.ButtonBase(c.Key("summary-button")).Label(a.tr("composer.time.edit")).
+				Background(background).Radius(8).Padding(0, 8)
+			if row.Hovered() {
+				row.Background(p.chipHover)
+			}
+			if row.Clicked() {
+				a.later(a.editComposerTime)
+			}
 		}
-		if parent != nil {
-			chip.Label(a.tr("composer.toTask"))
-			chip.Children(func() {
-				ui.Text(c, a.tr("composer.sub")).FontSize(m.small).TextColor(p.text)
-				ui.Icon(c, iconX).FontSize(m.small - 1).TextColor(p.muted)
-			})
-			if chip.Clicked() {
-				a.composerParent = ""
+		row.FillHeight().Gap(4).AlignItems(ui.Center).Shrink(0)
+		row.ContextMenu(func(menu *ui.Menu) {
+			if menu.Item(a.tr("remind.none")).Chosen() {
+				a.resetComposerTime()
 				a.focusDraft = true
 			}
-		} else {
-			name := a.tr("group.default")
-			if g := a.data.group(a.composerGroup); g != nil {
-				name = g.Name
-			} else if len(a.data.Groups) > 0 {
-				name = a.data.Groups[0].Name
-			}
-			chip.Label(a.tr("composer.group", name))
-			chip.Children(func() {
-				ui.Text(c, name).FontSize(m.small).TextColor(p.text).SingleLine().MaxWidth(90)
-				ui.Icon(c, iconChevron).FontSize(m.small - 1).TextColor(p.muted)
-			})
-			chip.Menu(func(menu *ui.Menu) {
-				for _, g := range a.data.Groups {
-					if menu.Item(g.Name).Radio(g.ID == a.composerGroup).Chosen() {
-						a.composerGroup = g.ID
-						a.focusDraft = true
-					}
-				}
-				menu.Separator()
-				if menu.Item(a.tr("group.newMenu")).Chosen() {
-					a.later(func() {
-						g := a.newGroup()
-						a.composerGroup = g.ID
+		})
+		row.Children(func() {
+			if a.composerTimeEditing {
+				field := func(key, unit, label string, value *string, handle *ui.Handle) {
+					ui.Row(c.Key(key)).Shrink(0).Height(28).Padding(0, 6).Gap(6).
+						Radius(8).Background(background).AlignItems(ui.Center).Children(func() {
+						in := ui.TextInputBase(c.Key("value"), value).Bind(handle).Width(size * 1.3).Shrink(0).
+							FontSize(size).FontWeight(600).TextColor(p.text).CaretColor(p.accent).
+							MaxLength(2).Label(label).Invalid(a.composerTimeError)
+						if key == "hours" && a.focusComposerHour {
+							a.focusComposerHour = false
+							handle.Focus(c)
+						}
+						if in.Submitted() {
+							if key == "hours" {
+								a.composerMinuteHandle.Focus(c)
+							} else {
+								a.later(func() { a.confirmComposerTime() })
+							}
+						}
+						ui.Text(c, unit).FontSize(size).TextColor(p.muted).Shrink(0)
 					})
 				}
-			})
-		}
-
-		// 时间选择按钮（替换添加按钮）
-		timeBtn := ui.ButtonBase(c.Key("time")).Size(28, 28).Radius(8).Center().Label(a.tr("remind.set")).Shrink(0)
-		if timeBtn.Hovered() || a.datePickerOpen {
-			timeBtn.Background(p.chip)
-		}
-		if a.datePickerOpen {
-			timeBtn.Background(p.accent.Alpha(0.14))
-		}
-		timeBtn.Children(func() { ui.Icon(c, iconClock).FontSize(16).TextColor(p.muted) })
-		timeBtn.ContextMenu(func(menu *ui.Menu) {
-			now := a.now()
-			presets := []struct {
-				label string
-				hour  int
-				min   int
-			}{
-				{"9:00", 9, 0},
-				{"12:00", 12, 0},
-				{"15:00", 15, 0},
-				{"18:00", 18, 0},
-				{"21:00", 21, 0},
+				field("hours", "Hr.", a.tr("composer.time.hour"), &a.composerHourDraft, &a.composerHourHandle)
+				field("minutes", "Min.", a.tr("composer.time.minute"), &a.composerMinuteDraft, &a.composerMinuteHandle)
+			} else {
+				ui.Row(c.Key("summary")).Gap(6).AlignItems(ui.Center).Children(func() {
+					hour, minute := "—", "—"
+					if a.composerTimeOpen {
+						hour, minute = fmt.Sprint(a.composerHour), fmt.Sprint(a.composerMinute)
+					}
+					ui.Text(c, hour).FontSize(size).FontWeight(600).TextColor(p.text)
+					ui.Text(c, "Hr.").FontSize(size).TextColor(p.muted)
+					ui.Text(c, minute).FontSize(size).FontWeight(600).TextColor(p.text)
+					ui.Text(c, "Min.").FontSize(size).TextColor(p.muted)
+				})
 			}
-			for _, preset := range presets {
-				remind := time.Date(now.Year(), now.Month(), now.Day(), preset.hour, preset.min, 0, 0, now.Location())
-				label := preset.label
-				if menu.Item(label).Chosen() {
-					a.datePickerDate = &remind
+			if a.composerTimeEditing {
+				action := ui.ButtonBase(c.Key("action")).Size(28, 28).Radius(8).Center().Shrink(0).
+					Background(background).Label(a.tr("composer.time.confirm"))
+				if action.Hovered() {
+					action.Background(p.chipHover)
+				}
+				action.Children(func() { ui.Icon(c, iconCheck).FontSize(14).TextColor(p.text) })
+				if action.Clicked() {
+					a.later(func() { a.confirmComposerTime() })
 				}
 			}
 		})
@@ -1080,16 +1206,11 @@ func (a *app) dueDateButton(c *ui.Context, t *Task) {
 	p := a.pal
 	m := a.m
 
-	// 只在有提醒时间时才显示
 	if t.RemindAt == nil {
 		return
 	}
-
-	// 显示具体时间 "9:00" 或 "14:30"
 	text := t.RemindAt.Format("15:04")
 	col := p.muted
-
-	// 如果已过期且未完成，显示红色
 	if t.RemindAt.Before(a.now()) && !t.Done {
 		col = p.red
 	}
@@ -1103,38 +1224,9 @@ func (a *app) dueDateButton(c *ui.Context, t *Task) {
 		ui.Icon(c, iconClock).FontSize(m.small).TextColor(col)
 		ui.Text(c, text).FontSize(m.small).TextColor(col)
 	})
-	// 右键菜单快速设置时间
-	b.ContextMenu(func(menu *ui.Menu) {
-		now := a.now()
-		presets := []struct {
-			label string
-			hour  int
-			min   int
-		}{
-			{"9:00", 9, 0},
-			{"12:00", 12, 0},
-			{"15:00", 15, 0},
-			{"18:00", 18, 0},
-			{"21:00", 21, 0},
-		}
-		for _, preset := range presets {
-			remind := time.Date(now.Year(), now.Month(), now.Day(), preset.hour, preset.min, 0, 0, now.Location())
-			if menu.Item(preset.label).Chosen() {
-				a.setTaskReminder(t, &remind)
-			}
-		}
-		menu.Separator()
-		if menu.Item(a.tr("date.clear")).Chosen() {
-			a.setTaskReminder(t, nil)
-		}
-	})
-}
-
-// openDatePicker opens the date picker for a task.
-func (a *app) openDatePicker(t *Task) {
-	a.datePickerOpen = true
-	a.datePickerTaskID = t.ID
-	a.datePickerDate = t.DueDate
+	if b.Clicked() {
+		a.openTaskComposer(t)
+	}
 }
 
 // formatDate formats a date as "Jan 2" or "1月2日".
