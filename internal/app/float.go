@@ -191,6 +191,9 @@ func (a *app) floatInput(ev ui.InputEvent) bool {
 
 // shrink hides DiDa's window and shows the floater in its place.
 func (a *app) shrink() {
+	if a.accountLocked() {
+		return
+	}
 	if a.edit.key != "" {
 		a.finishEdit(true)
 	}

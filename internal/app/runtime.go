@@ -5,6 +5,7 @@ package app
 import (
 	_ "embed"
 	"log"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -36,13 +37,28 @@ func Run() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	st := newStore(filepath.Join(dir, "dida.json"), languageFor(mygo.App.PreferredLanguages()))
-	data, loadErr := st.load()
-	a := newApp(data, st)
-	if loadErr != nil {
-		log.Println("load:", loadErr)
-		a.notice = loadErr.Error()
+	if isolated := os.Getenv("DIDA_DATA_DIR"); isolated != "" {
+		if !filepath.IsAbs(isolated) {
+			log.Fatal("DIDA_DATA_DIR must be absolute")
+		}
+		dir = isolated
 	}
+	lang := languageFor(mygo.App.PreferredLanguages())
+	st := newStore(filepath.Join(dir, "dida.json"), lang)
+	data, err := st.load()
+	if err != nil {
+		log.Println("load task data:", err)
+		mygo.App.WhenReady(func() {
+			mygo.Dialog.Error(tr(lang, "data.openFailed"), tr(lang, "data.openFailedBody", dir))
+			mygo.App.Quit()
+		})
+		if err := mygo.App.Run(); err != nil {
+			log.Println(err)
+		}
+		return
+	}
+	a := newApp(data, st)
+	a.configureAccount()
 	// Start in the saved appearance, without a flash of the other one.
 	mygo.Theme.SetSource(themeSource(data.Settings.Appearance))
 	a.openAtLogin = mygo.App.OpenAtLogin()
@@ -61,8 +77,13 @@ func Run() {
 	mygo.App.OnQuit(func() { st.flush(a.data) })
 	// A click on the Dock icon brings the window back.
 	mygo.App.OnActivate(func(bool) {
-		if a.win != nil && !a.win.IsVisible() {
-			a.showWindow()
+		if a.win != nil {
+			a.win.Update(func() {
+				a.refreshAccount(false)
+				if !a.win.IsVisible() {
+					a.showWindow()
+				}
+			})
 		}
 	})
 	mygo.App.WhenReady(a.ready)
@@ -121,7 +142,7 @@ func (a *app) ready() {
 		}
 		a.win.SetAlwaysOnTop(false)
 	}
-	if a.data.Settings.Pinned {
+	if a.data.Settings.Pinned && !a.accountLocked() {
 		a.unpin = pinToDesktop(a.win)
 	}
 	// Away, the window turns to the clear Liquid Glass of macOS 26, the
@@ -142,6 +163,8 @@ func (a *app) ready() {
 
 	a.setupTray()
 	a.registerShortcut(a.data.Settings.Shortcut)
+	a.win.OnFocus(func() { a.win.Update(func() { a.refreshAccount(false) }) })
+	a.startAccount()
 }
 
 // setAppMenu is the menu bar's, in the language of the settings, with
@@ -221,7 +244,7 @@ func (a *app) applyToSystem() {
 func (a *app) openSettings() {
 	a.showWindow()
 	a.win.Update(func() {
-		if a.page != pageSettings {
+		if a.page != pageSettings && !a.accountLocked() {
 			a.togglePage()
 		}
 	})
@@ -236,7 +259,8 @@ func (a *app) showWindow() {
 		return
 	}
 	a.win.Show()
-	if a.data.Settings.Pinned {
+	a.win.Update(func() { a.refreshAccount(false) })
+	if a.data.Settings.Pinned && !a.accountLocked() {
 		// A widget shows where it is, on the desktop, without taking the
 		// keyboard from the app in front.
 		keepPinned(a.win)
@@ -260,7 +284,7 @@ func (a *app) toggleWindow() {
 		a.expand()
 		return
 	}
-	if a.data.Settings.Pinned {
+	if a.data.Settings.Pinned && !a.accountLocked() {
 		// A widget stays on the desktop: the shortcut gives it the
 		// keyboard there, to type a task, without raising it over apps.
 		a.win.Show()
@@ -338,6 +362,9 @@ func (a *app) rebuildTrayMenu() {
 		{Label: a.tr("tray.add"), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.showWindow()
 			a.win.Update(func() {
+				if a.accountLocked() {
+					return
+				}
 				a.page = pageList
 				a.openComposer("")
 			})

@@ -120,6 +120,40 @@ type palette struct {
 	amber, red, blue, gray, actionText ui.Color
 }
 
+// loginVisual keeps the reference layout's paper, ink and near-square controls
+// together, while type size and accent continue to follow DiDa's settings.
+type loginVisual struct {
+	panel, rim, veil, ink, secondary, field, fieldBorder                  ui.Color
+	buttonText, disabled, disabledText, disabledLink, error               ui.Color
+	padX, padY, gap, heading, wordmark, body, small, controlH, headingGap float32
+}
+
+func (a *app) loginStyle(c *ui.Context) loginVisual {
+	p := a.pal
+	s := loginVisual{
+		panel: ui.Hex("#FAF8F1").Alpha(0.87), rim: ui.Hex("#FFFFFF").Alpha(0.92),
+		veil: ui.Hex("#FAF8F1").Alpha(0.08), ink: p.text, secondary: a.accountSecondary(),
+		field: ui.Hex("#FFFEF9").Alpha(0.94), fieldBorder: p.text.Alpha(0.72),
+		buttonText: ui.Hex("#FFFDF7"), disabled: p.text.Alpha(0.54),
+		disabledText: ui.Hex("#FFFDF7"), disabledLink: p.text.Alpha(0.54),
+		error: ui.Hex("#A33F35"), padX: 24, padY: 30, gap: 18,
+		heading: 27, wordmark: 41, body: a.m.task, small: max(a.m.small, 12), controlH: 46, headingGap: 6,
+	}
+	if p.dark {
+		s.panel, s.rim = ui.Hex("#20252A").Alpha(0.90), p.text.Alpha(0.28)
+		s.veil, s.field = ui.Hex("#171C23").Alpha(0.38), ui.Hex("#20262D").Alpha(0.94)
+		s.fieldBorder, s.buttonText = p.text.Alpha(0.60), ui.Hex("#20252A")
+		s.disabled, s.disabledText, s.disabledLink = ui.Hex("#626973"), ui.Hex("#F3F0E9"), ui.Hex("#A5A9B1")
+		s.error = ui.Hex("#FFAAA0")
+	}
+	_, height := c.Size()
+	if height < 480 {
+		s.padX, s.padY, s.gap = 20, 16, 10
+		s.heading, s.wordmark, s.controlH, s.headingGap = 23, 34, 44, 0
+	}
+	return s
+}
+
 func paletteFor(dark bool, ac *accent, transparency float64) palette {
 	p := basePalette(dark, ac, transparency)
 	// The theme color tints the whole pane: the veil over the glass, the
@@ -245,6 +279,8 @@ func svg(body string, width string) *ui.SVG {
 }
 
 var (
+	iconSignOut  = svg(`<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/>`, "2")
+	iconForward  = svg(`<path d="M5 12h14m-6-6 6 6-6 6"/>`, "1.8")
 	iconCheck    = svg(`<path d="M5 12.5l4.5 4.5L19 7.5"/>`, "3")
 	iconReturn   = svg(`<path d="M20 5v7a3 3 0 0 1-3 3H4m5-5-5 5 5 5"/>`, "2")
 	iconChevron  = svg(`<path d="M6 9l6 6 6-6"/>`, "2.2")
@@ -255,7 +291,6 @@ var (
 	iconClock    = svg(`<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>`, "2")
 	iconCalendar = svg(`<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><path d="M16 2v4M8 2v4M3 10h18"/>`, "2")
 	iconSearch   = svg(`<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>`, "2")
-	iconGitHub   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12a11.5 11.5 0 0 0 7.86 10.92c.58.1.79-.25.79-.56v-2c-3.2.7-3.87-1.37-3.87-1.37-.52-1.33-1.28-1.69-1.28-1.69-1.05-.71.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.77 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.39-5.26 5.68.41.36.78 1.06.78 2.14v3.17c0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"/></svg>`))
 	iconShrink   = svg(`<path d="M4 14h6v6"/><path d="M20 10h-6V4"/><path d="M14 10l7-7"/><path d="M3 21l7-7"/>`, "1.9")
 	iconMoon     = svg(`<path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7z"/>`, "1.9")
 	iconSun      = svg(`<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>`, "1.9")

@@ -13,8 +13,9 @@ import (
 
 // app is DiDa's state. The view reads and changes it on the main thread.
 type app struct {
-	data  *Data
-	store *store
+	data    *Data
+	store   *store
+	account *account
 
 	win      *mygo.Window
 	floatWin *mygo.Window
@@ -502,6 +503,10 @@ func (a *app) startSubtaskEdit(t *Task, s *Subtask) {
 
 // setPinned pins the window to the desktop as a widget, or frees it.
 func (a *app) setPinned(v bool) {
+	if a.accountLocked() {
+		a.syncTrayMenu()
+		return
+	}
 	s := a.data.Settings
 	if s.Pinned == v {
 		return

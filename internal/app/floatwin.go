@@ -70,7 +70,8 @@ func (a *app) showFloater() {
 func (a *app) hideFloater() {
 	a.floatWin.Hide()
 	a.win.Show()
-	if a.data.Settings.Pinned {
+	a.win.Update(func() { a.refreshAccount(false) })
+	if a.data.Settings.Pinned && !a.accountLocked() {
 		keepPinned(a.win)
 		return
 	}

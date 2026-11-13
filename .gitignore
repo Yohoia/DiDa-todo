@@ -10,6 +10,7 @@ mygo_windows_*.syso
 /dida.exe
 /DiDa.exe
 /DiDa-todo.exe
+/DiDa.app/
 
 # Go test binaries, coverage reports and profiling output
 *.test
@@ -41,3 +42,11 @@ coverage.html
 *.swp
 *.swo
 *~
+
+# Local service credentials and data backups
+.env
+.env.*
+!.env.example
+*.backup
+*.pem
+.vercel/

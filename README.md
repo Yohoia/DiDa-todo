@@ -6,7 +6,7 @@
 
 **A light to-do list on a pane of frosted glass that floats over your desktop.**
 
-Built with Go and the native UI of [MyGo](https://github.com/egoist/mygo): no web view and no JavaScript. Task data is stored locally in a JSON file.
+Built with Go and the native UI of [MyGo](https://github.com/egoist/mygo): no web view and no JavaScript. Task data is stored locally in SQLite.
 
 [中文说明](#中文说明) · [Features](#features) · [Install](#install) · [Build](#build-from-source) · [Shortcuts](#keyboard-shortcuts)
 
@@ -112,13 +112,15 @@ Mouse and trackpad:
 
 ## Where your data lives
 
-Everything is kept in a single JSON file:
+Tasks and preferences are kept on this Mac:
 
 ```
-~/Library/Application Support/DiDa/dida.json
+~/Library/Application Support/DiDa/dida.db
 ```
 
-DiDa writes it in the background as you make changes, atomically, through a temporary file. If the JSON is invalid, DiDa keeps it as `dida.json.broken` and starts with the default data. The application explicitly uses the name **DiDa**, including local development runs, so back up this file before experimenting with changes to stored data.
+DiDa saves changes in the background. On the first launch after upgrading, it imports `dida.json` in one transaction and preserves both the original and a `dida.json.backup` copy. If import fails, the original stays available for another attempt. Set `DIDA_DATA_DIR` to an absolute path to use a separate development database.
+
+See the [account service setup](server/README.md) to enable and test email sign-in and session persistence. Tasks are never sent to the account service.
 
 ## Project layout
 
@@ -127,7 +129,8 @@ DiDa writes it in the background as you make changes, atomically, through a temp
 | `main.go` | The executable entry point; starts the application |
 | `internal/app/runtime.go` | Native windows, tray menu, global shortcuts and system settings |
 | `internal/app/app.go` | Application state and task, group and input actions |
-| `internal/app/model.go`, `internal/app/store.go` | Domain data, settings and JSON persistence |
+| `internal/app/model.go`, `internal/app/store.go` | Domain data, settings and migration from JSON |
+| `internal/db/`, `internal/api/`, `server/` | Local SQLite storage, account API client and account server |
 | `internal/app/view.go`, `internal/app/settings.go` | Task list, composer and settings UI |
 | `internal/app/style.go`, `internal/app/i18n.go` | Fonts, palette, sizing, icons and translations |
 | `internal/app/float*.go`, `internal/app/burst.go`, `internal/app/pin_*.go` | Floating ball, completion animation and desktop integration |
@@ -165,7 +168,7 @@ The fonts' licenses are in [`resources/licenses`](resources/licenses) and ship i
 
 ## 中文说明
 
-**DiDa** 是一款浮在桌面上的磨砂玻璃待办清单，用 Go 和 [MyGo](https://github.com/egoist/mygo) 的原生 UI 编写，没有 WebView，也没有 JavaScript。待办与设置保存在本地 JSON 文件中。
+**DiDa** 是一款浮在桌面上的磨砂玻璃待办清单，用 Go 和 [MyGo](https://github.com/egoist/mygo) 的原生 UI 编写，没有 WebView，也没有 JavaScript。待办与设置保存在本机 SQLite 数据库中。
 
 ### 功能
 
@@ -214,7 +217,7 @@ go build -o build/bin/DiDa .
 
 ### 数据存在哪里
 
-所有数据保存在 `~/Library/Application Support/DiDa/dida.json`。本地开发运行也使用 DiDa 名称及该数据目录，修改存储逻辑前请先备份。
+待办与设置保存在 `~/Library/Application Support/DiDa/dida.db`。首次升级会自动导入旧的 `dida.json`，并保留原文件与 `dida.json.backup`。本地开发可用 `DIDA_DATA_DIR` 指定单独的数据目录。账户服务的配置和联调方式见 [后端说明](server/README.md)。
 
 ### 常用快捷键
 

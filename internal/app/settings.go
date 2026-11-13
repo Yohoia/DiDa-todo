@@ -12,6 +12,7 @@ func (a *app) settingsView(c *ui.Context) {
 	s := a.data.Settings
 	ui.Scroll(c.Key("settings-scroll")).Grow(1).Basis(0).Scrollbars(false).Children(func() {
 		ui.Column(c.Key("settings")).FillWidth().Gap(6).Padding(2, 0, 14, 0).Children(func() {
+			a.accountSettings(c)
 			a.section(c, "sec.display", func() {
 				a.segmentRow(c, "language", &s.Language, []string{langZh, langEn}, []string{"中文", "English"})
 				a.divider(c)
@@ -46,26 +47,11 @@ func (a *app) settingsView(c *ui.Context) {
 	a.settingsFooter(c)
 }
 
-// repoURL is DiDa's home on GitHub.
-const repoURL = "https://github.com/Yohoia/DiDa-todo"
-
-// settingsFooter is © 2026 DiDa at the bottom left, and a link to GitHub
-// at the bottom right.
+// settingsFooter shows the product copyright.
 func (a *app) settingsFooter(c *ui.Context) {
 	p := a.pal
 	ui.Row(c.Key("footer")).FillWidth().Height(30).Padding(0, 2).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, "©2026 DiDa").FontSize(a.m.small).TextColor(p.faint).Grow(1)
-		gh := ui.ButtonBase(c.Key("github")).Size(24, 24).Radius(7).Center().Label(a.tr("github")).
-			Tooltip(a.tr("github")).Cursor(ui.CursorPointer)
-		col := p.faint
-		if gh.Hovered() {
-			gh.Background(p.chip)
-			col = p.text
-		}
-		gh.Children(func() { ui.Icon(c, iconGitHub).FontSize(15).TextColor(col) })
-		if gh.Clicked() {
-			c.OpenURL(repoURL)
-		}
+		ui.Text(c, "©2026 DiDa").FontSize(a.m.small).TextColor(p.faint)
 	})
 }
 

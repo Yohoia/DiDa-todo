@@ -496,14 +496,19 @@ func TestCollapsingGroupHidesTasks(t *testing.T) {
 func TestStoreRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "dida.json")
 	st := newStore(path, langZh)
-	d := defaultData(langZh)
-	d.Tasks[0].Done = true // checked, still waiting in 待办 as it quit
-	st.flush(d)
-
-	got, err := newStore(path, langZh).load()
+	d, err := st.load()
 	if err != nil {
 		t.Fatal(err)
 	}
+	d.Tasks[0].Done = true // checked, still waiting in 待办 as it quit
+	st.flush(d)
+
+	reopened := newStore(path, langZh)
+	got, err := reopened.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.flush(got)
 	if len(got.Groups) != 2 || len(got.Tasks) != len(d.Tasks) {
 		t.Fatalf("loaded %d groups, %d tasks", len(got.Groups), len(got.Tasks))
 	}
