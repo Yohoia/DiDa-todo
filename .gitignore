@@ -21,13 +21,8 @@ coverage.html
 *.prof
 *.pprof
 
-# Regenerable marketing previews, frame sequences and delivery archives
-# Keep final publication images/videos, copy, source assets and scripts tracked.
-/marketing/**/preview.png
-/marketing/**/frames/
-/marketing/**/video/frame-*.png
-/marketing/**/video/x-frame-*.png
-/marketing/**/*.zip
+# Local marketing materials and delivery archives
+/marketing/
 /DiDa-social-launch.zip
 
 # Local logs, temporary files and task-data backups
