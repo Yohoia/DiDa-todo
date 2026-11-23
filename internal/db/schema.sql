@@ -34,13 +34,3 @@ CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS user_cache (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    email TEXT NOT NULL UNIQUE,
-    is_premium INTEGER NOT NULL,
-    trial_end_at TEXT NOT NULL,
-    paid_at TEXT,
-    last_sync_at TEXT NOT NULL,
-    server_time TEXT NOT NULL,
-    mac TEXT NOT NULL
-);

@@ -58,7 +58,6 @@ func Run() {
 		return
 	}
 	a := newApp(data, st)
-	a.configureAccount()
 	// Start in the saved appearance, without a flash of the other one.
 	mygo.Theme.SetSource(themeSource(data.Settings.Appearance))
 	a.openAtLogin = mygo.App.OpenAtLogin()
@@ -79,7 +78,6 @@ func Run() {
 	mygo.App.OnActivate(func(bool) {
 		if a.win != nil {
 			a.win.Update(func() {
-				a.refreshAccount(false)
 				if !a.win.IsVisible() {
 					a.showWindow()
 				}
@@ -142,7 +140,7 @@ func (a *app) ready() {
 		}
 		a.win.SetAlwaysOnTop(false)
 	}
-	if a.data.Settings.Pinned && !a.accountLocked() {
+	if a.data.Settings.Pinned {
 		a.unpin = pinToDesktop(a.win)
 	}
 	// Away, the window turns to the clear Liquid Glass of macOS 26, the
@@ -163,8 +161,6 @@ func (a *app) ready() {
 
 	a.setupTray()
 	a.registerShortcut(a.data.Settings.Shortcut)
-	a.win.OnFocus(func() { a.win.Update(func() { a.refreshAccount(false) }) })
-	a.startAccount()
 }
 
 // setAppMenu is the menu bar's, in the language of the settings, with
@@ -244,7 +240,7 @@ func (a *app) applyToSystem() {
 func (a *app) openSettings() {
 	a.showWindow()
 	a.win.Update(func() {
-		if a.page != pageSettings && !a.accountLocked() {
+		if a.page != pageSettings {
 			a.togglePage()
 		}
 	})
@@ -259,8 +255,7 @@ func (a *app) showWindow() {
 		return
 	}
 	a.win.Show()
-	a.win.Update(func() { a.refreshAccount(false) })
-	if a.data.Settings.Pinned && !a.accountLocked() {
+	if a.data.Settings.Pinned {
 		// A widget shows where it is, on the desktop, without taking the
 		// keyboard from the app in front.
 		keepPinned(a.win)
@@ -284,7 +279,7 @@ func (a *app) toggleWindow() {
 		a.expand()
 		return
 	}
-	if a.data.Settings.Pinned && !a.accountLocked() {
+	if a.data.Settings.Pinned {
 		// A widget stays on the desktop: the shortcut gives it the
 		// keyboard there, to type a task, without raising it over apps.
 		a.win.Show()
@@ -362,9 +357,6 @@ func (a *app) rebuildTrayMenu() {
 		{Label: a.tr("tray.add"), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.showWindow()
 			a.win.Update(func() {
-				if a.accountLocked() {
-					return
-				}
 				a.page = pageList
 				a.openComposer("")
 			})

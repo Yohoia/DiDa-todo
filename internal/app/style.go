@@ -120,40 +120,6 @@ type palette struct {
 	amber, red, blue, gray, actionText ui.Color
 }
 
-// loginVisual keeps the reference layout's paper, ink and near-square controls
-// together, while type size and accent continue to follow DiDa's settings.
-type loginVisual struct {
-	panel, rim, veil, ink, secondary, field, fieldBorder                  ui.Color
-	buttonText, disabled, disabledText, disabledLink, error               ui.Color
-	padX, padY, gap, heading, wordmark, body, small, controlH, headingGap float32
-}
-
-func (a *app) loginStyle(c *ui.Context) loginVisual {
-	p := a.pal
-	s := loginVisual{
-		panel: ui.Hex("#FAF8F1").Alpha(0.87), rim: ui.Hex("#FFFFFF").Alpha(0.92),
-		veil: ui.Hex("#FAF8F1").Alpha(0.08), ink: p.text, secondary: a.accountSecondary(),
-		field: ui.Hex("#FFFEF9").Alpha(0.94), fieldBorder: p.text.Alpha(0.72),
-		buttonText: ui.Hex("#FFFDF7"), disabled: p.text.Alpha(0.54),
-		disabledText: ui.Hex("#FFFDF7"), disabledLink: p.text.Alpha(0.54),
-		error: ui.Hex("#A33F35"), padX: 24, padY: 30, gap: 18,
-		heading: 27, wordmark: 41, body: a.m.task, small: max(a.m.small, 12), controlH: 46, headingGap: 6,
-	}
-	if p.dark {
-		s.panel, s.rim = ui.Hex("#20252A").Alpha(0.90), p.text.Alpha(0.28)
-		s.veil, s.field = ui.Hex("#171C23").Alpha(0.38), ui.Hex("#20262D").Alpha(0.94)
-		s.fieldBorder, s.buttonText = p.text.Alpha(0.60), ui.Hex("#20252A")
-		s.disabled, s.disabledText, s.disabledLink = ui.Hex("#626973"), ui.Hex("#F3F0E9"), ui.Hex("#A5A9B1")
-		s.error = ui.Hex("#FFAAA0")
-	}
-	_, height := c.Size()
-	if height < 480 {
-		s.padX, s.padY, s.gap = 20, 16, 10
-		s.heading, s.wordmark, s.controlH, s.headingGap = 23, 34, 44, 0
-	}
-	return s
-}
-
 func paletteFor(dark bool, ac *accent, transparency float64) palette {
 	p := basePalette(dark, ac, transparency)
 	// The theme color tints the whole pane: the veil over the glass, the

@@ -42,6 +42,10 @@ func Open(path string) (*DB, error) {
 		defer tx.Rollback()
 		_, err = tx.Exec(schema)
 		if err == nil {
+			// Older versions cached cloud account data alongside local tasks.
+			_, err = tx.Exec("DROP TABLE IF EXISTS user_cache")
+		}
+		if err == nil {
 			err = tx.Commit()
 		}
 	}

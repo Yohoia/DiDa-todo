@@ -65,11 +65,7 @@ func (a *app) view(c *ui.Context) {
 	// While the pointer stays away, everything but the tasks fades, the
 	// veil over the glass with it, so the list floats over the desktop.
 	root := c.Root()
-	if a.accountLocked() || a.page == pageSettings && a.account != nil {
-		a.dim = 0
-	} else {
-		a.dim = a.awayDim(c, root)
-	}
+	a.dim = a.awayDim(c, root)
 	fade := a.chromeOpacity()
 
 	// The veil over the glass sets how much of the desktop shows through;
@@ -85,10 +81,6 @@ func (a *app) view(c *ui.Context) {
 	if a.notice != "" {
 		c.Toast(a.notice)
 		a.notice = ""
-	}
-	if a.accountLocked() {
-		a.accountView(c)
-		return
 	}
 	a.shortcuts(c)
 

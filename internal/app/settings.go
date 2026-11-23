@@ -12,7 +12,6 @@ func (a *app) settingsView(c *ui.Context) {
 	s := a.data.Settings
 	ui.Scroll(c.Key("settings-scroll")).Grow(1).Basis(0).Scrollbars(false).Children(func() {
 		ui.Column(c.Key("settings")).FillWidth().Gap(6).Padding(2, 0, 14, 0).Children(func() {
-			a.accountSettings(c)
 			a.section(c, "sec.display", func() {
 				a.segmentRow(c, "language", &s.Language, []string{langZh, langEn}, []string{"中文", "English"})
 				a.divider(c)

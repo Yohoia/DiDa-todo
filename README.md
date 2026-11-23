@@ -120,7 +120,7 @@ Tasks and preferences are kept on this Mac:
 
 DiDa saves changes in the background. On the first launch after upgrading, it imports `dida.json` in one transaction and preserves both the original and a `dida.json.backup` copy. If import fails, the original stays available for another attempt. Set `DIDA_DATA_DIR` to an absolute path to use a separate development database.
 
-See the [account service setup](server/README.md) to enable and test email sign-in and session persistence. Tasks are never sent to the account service.
+DiDa works entirely offline. No account, cloud backend, email service or subscription is required. Upgrading removes the old account cache while preserving your tasks and preferences.
 
 ## Project layout
 
@@ -130,7 +130,7 @@ See the [account service setup](server/README.md) to enable and test email sign-
 | `internal/app/runtime.go` | Native windows, tray menu, global shortcuts and system settings |
 | `internal/app/app.go` | Application state and task, group and input actions |
 | `internal/app/model.go`, `internal/app/store.go` | Domain data, settings and migration from JSON |
-| `internal/db/`, `internal/api/`, `server/` | Local SQLite storage, account API client and account server |
+| `internal/db/` | Local SQLite storage |
 | `internal/app/view.go`, `internal/app/settings.go` | Task list, composer and settings UI |
 | `internal/app/style.go`, `internal/app/i18n.go` | Fonts, palette, sizing, icons and translations |
 | `internal/app/float*.go`, `internal/app/burst.go`, `internal/app/pin_*.go` | Floating ball, completion animation and desktop integration |
@@ -217,7 +217,7 @@ go build -o build/bin/DiDa .
 
 ### 数据存在哪里
 
-待办与设置保存在 `~/Library/Application Support/DiDa/dida.db`。首次升级会自动导入旧的 `dida.json`，并保留原文件与 `dida.json.backup`。本地开发可用 `DIDA_DATA_DIR` 指定单独的数据目录。账户服务的配置和联调方式见 [后端说明](server/README.md)。
+待办与设置保存在 `~/Library/Application Support/DiDa/dida.db`。首次升级会自动导入旧的 `dida.json`，并保留原文件与 `dida.json.backup`。本地开发可用 `DIDA_DATA_DIR` 指定单独的数据目录。应用完全离线运行，无需账号、云端后端、邮件服务或订阅。升级时会清理旧账户缓存，保留待办与设置。
 
 ### 常用快捷键
 
