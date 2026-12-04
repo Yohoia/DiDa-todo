@@ -45,3 +45,6 @@ coverage.html
 *.backup
 *.pem
 .vercel/
+
+# Local research outputs
+/.firecrawl/
