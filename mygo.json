@@ -1,6 +1,10 @@
 {
   "name": "DiDa",
   "identifier": "com.dida.todo",
-  "version": "0.1.0",
-  "out": "build"
+  "version": "0.2.0",
+  "out": "build",
+  "updates": {
+    "publicKey": "dIkChgmRpIL9HX/fAxDN8avR7Lordu1elxcW1jVDTXU=",
+    "github": "Yohoia/DiDa-todo"
+  }
 }

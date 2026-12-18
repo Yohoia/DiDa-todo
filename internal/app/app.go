@@ -16,11 +16,13 @@ type app struct {
 	data  *Data
 	store *store
 
-	win      *mygo.Window
-	floatWin *mygo.Window
-	tray     *mygo.Tray
-	trayMenu *mygo.Menu
-	quitting bool
+	win         *mygo.Window
+	floatWin    *mygo.Window
+	tray        *mygo.Tray
+	trayMenu    *mygo.Menu
+	quitting    bool
+	updating    bool
+	manualCheck bool
 
 	// now and schedule are the clock and timers, which tests replace.
 	now      func() time.Time

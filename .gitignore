@@ -48,3 +48,6 @@ coverage.html
 
 # Local research outputs
 /.firecrawl/
+
+# Update signing key
+mygo-update.key

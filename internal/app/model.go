@@ -36,6 +36,7 @@ type Data struct {
 
 // Settings are the user's preferences.
 type Settings struct {
+	SkippedVersion string `json:"skippedVersion,omitempty"`
 	// Pinned keeps the window on the desktop as a widget: under every
 	// app, on every Space, where it was left, not moved or resized.
 	Pinned bool `json:"pinned,omitempty"`

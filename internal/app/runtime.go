@@ -160,6 +160,10 @@ func (a *app) ready() {
 	a.promoteDue() // tasks that were waiting when DiDa last quit
 
 	a.setupTray()
+	if mygo.Updater.Enabled() {
+		mygo.Updater.SetSource(newUpdateSource())
+		a.schedule(10*time.Second, a.autoUpdate)
+	}
 	a.registerShortcut(a.data.Settings.Shortcut)
 }
 
@@ -170,6 +174,7 @@ func (a *app) setAppMenu() {
 	mygo.App.SetMenu(mygo.NewMenu([]*mygo.MenuItem{
 		{Label: "DiDa", Submenu: []*mygo.MenuItem{
 			{Role: mygo.RoleAbout, Label: a.tr("menu.about")},
+			a.updateMenuItem(),
 			mygo.Separator(),
 			{Label: a.tr("menu.settings"), Accelerator: "CmdOrCtrl+,", Click: open},
 			mygo.Separator(),
@@ -362,6 +367,7 @@ func (a *app) rebuildTrayMenu() {
 			})
 		}},
 		{Label: a.tr("tray.settings"), Click: func(*mygo.MenuItem, *mygo.Window) { a.openSettings() }},
+		a.updateMenuItem(),
 		{Label: a.tr("tray.shrink"), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.win.Update(func() {
 				if !a.collapsed {

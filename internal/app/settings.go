@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -46,11 +47,15 @@ func (a *app) settingsView(c *ui.Context) {
 	a.settingsFooter(c)
 }
 
-// settingsFooter shows the product copyright.
+// settingsFooter shows the copyright and the installed build version.
 func (a *app) settingsFooter(c *ui.Context) {
 	p := a.pal
 	ui.Row(c.Key("footer")).FillWidth().Height(30).Padding(0, 2).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, "©2026 DiDa").FontSize(a.m.small).TextColor(p.faint)
+		ui.Spacer(c)
+		if version := mygo.App.Version(); version != "" {
+			ui.Text(c, "v"+version).FontSize(a.m.small).TextColor(p.faint)
+		}
 	})
 }
 

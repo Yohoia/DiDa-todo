@@ -230,3 +230,7 @@ go build -o build/bin/DiDa .
 ©2026 DiDa
 
 </div>
+
+### 远程更新
+
+参见[更新与发布说明](docs/updates.md)，包括签名、GitHub Release 草稿和国内镜像同步。

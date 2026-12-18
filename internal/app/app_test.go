@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -518,6 +519,8 @@ func TestStoreRoundTrip(t *testing.T) {
 }
 
 func TestSettingsPage(t *testing.T) {
+	defer mygo.App.SetVersion(mygo.App.Version())
+	mygo.App.SetVersion("1.2.3")
 	a, _, tt := testApp(t)
 	if _, ok := tt.Find("设置"); ok {
 		t.Fatal("the list's header should have no settings button: ⌘, opens them")
@@ -528,12 +531,17 @@ func TestSettingsPage(t *testing.T) {
 	if a.page != pageSettings {
 		t.Fatal("⌘, did not open the settings")
 	}
+	left, hasLeft := tt.Find("©2026 DiDa")
+	right, hasRight := tt.Find("v1.2.3")
+	if !hasLeft || !hasRight || right.X <= left.X+left.W || right.Y != left.Y {
+		t.Fatalf("unexpected footer positions: copyright %+v version %+v", left, right)
+	}
 	for _, s := range []string{"语言", "主题色", "背景透明度", "开机启动", "全局快捷键"} {
 		if !tt.HasText(s) {
 			t.Errorf("settings lack %q: %q", s, tt.Texts())
 		}
 	}
-	for _, s := range []string{"窗口置顶", "固定在桌面", "悬浮形态", "悬浮图标"} {
+	for _, s := range []string{"自动检查更新", "窗口置顶", "固定在桌面", "悬浮形态", "悬浮图标"} {
 		if tt.HasText(s) {
 			t.Errorf("settings still show removed option %q", s)
 		}
