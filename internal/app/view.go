@@ -192,16 +192,6 @@ func (a *app) shortcuts(c *ui.Context) {
 	})
 }
 
-// toggleDark switches between light and dark, away from the system's.
-func (a *app) toggleDark(dark bool) {
-	if dark {
-		a.data.Settings.Appearance = "light"
-	} else {
-		a.data.Settings.Appearance = "dark"
-	}
-	a.settingsChanged()
-}
-
 func (a *app) togglePage() {
 	if a.page == pageSettings {
 		a.page = pageList
@@ -315,21 +305,16 @@ func (a *app) header(c *ui.Context) {
 			}
 		})
 
-		// Right: shrink to the floater, then light or dark. The settings
-		// open with ⌘, or from the app's menu.
 		ui.Row(c.Key("right")).Absolute().Top(0).Bottom(0).Right(-4).Gap(2).AlignItems(ui.Center).Children(func() {
 			shrink := a.iconButton(c, "shrink", iconShrink, a.tr("float.shrink"), false).Tooltip(a.tr("float.shrink"))
 			if shrink.Clicked() {
 				a.later(a.shrink)
 			}
-			dark := c.Theme().Dark
-			icon, tip := iconMoon, a.tr("theme.toDark")
-			if dark {
-				icon, tip = iconSun, a.tr("theme.toLight")
-			}
-			mode := a.iconButton(c, "mode", icon, tip, false).Tooltip(tip)
-			if mode.Clicked() {
-				a.toggleDark(dark)
+			if a.page != pageSettings {
+				tip := a.tr("settings.open")
+				if a.iconButton(c, "settings", iconGear, tip, false).Tooltip(tip).Clicked() {
+					a.later(a.togglePage)
+				}
 			}
 		})
 	})

@@ -1,7 +1,7 @@
 {
   "name": "DiDa",
   "identifier": "com.dida.todo",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "out": "build",
   "updates": {
     "publicKey": "dIkChgmRpIL9HX/fAxDN8avR7Lordu1elxcW1jVDTXU=",

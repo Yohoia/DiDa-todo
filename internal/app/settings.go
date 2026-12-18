@@ -20,6 +20,8 @@ func (a *app) settingsView(c *ui.Context) {
 					[]string{"scale.compact", "scale.default", "scale.large"})
 			})
 			a.section(c, "sec.look", func() {
+				a.segmentRow(c, "appearance", &s.Appearance, []string{"system", "light", "dark"}, []string{"appearance.system", "appearance.light", "appearance.dark"})
+				a.divider(c)
 				a.accentRow(c)
 				a.divider(c)
 				a.segmentRow(c, "glass", &s.Glass, []string{"frosted", "clear"}, []string{"glass.frosted", "glass.clear"})

@@ -522,9 +522,6 @@ func TestSettingsPage(t *testing.T) {
 	defer mygo.App.SetVersion(mygo.App.Version())
 	mygo.App.SetVersion("1.2.3")
 	a, _, tt := testApp(t)
-	if _, ok := tt.Find("设置"); ok {
-		t.Fatal("the list's header should have no settings button: ⌘, opens them")
-	}
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Advance(time.Second)
 	tt.Frame()
@@ -675,13 +672,13 @@ func TestDefaultAccent(t *testing.T) {
 	}
 }
 
-func TestSettingsLeaveTitleAndDarkToTheHeader(t *testing.T) {
+func TestSettingsLeaveTitleToTheHeader(t *testing.T) {
 	a, _, tt := testApp(t)
 	a.page = pageSettings
 	tt.Frame()
 	tt.Advance(time.Second)
 	tt.Frame()
-	for _, gone := range []string{"标题栏", "深色模式", "跟随系统"} {
+	for _, gone := range []string{"标题栏", "深色模式"} {
 		if tt.HasText(gone) {
 			t.Errorf("settings still show %q", gone)
 		}
@@ -802,22 +799,29 @@ func TestNoDimWhileComposing(t *testing.T) {
 	}
 }
 
-func TestHeaderDarkToggle(t *testing.T) {
+func TestHeaderSettingsAndAppearance(t *testing.T) {
 	a, _, tt := testApp(t)
 	shrink, ok1 := tt.Find("缩小为悬浮球（⌘M）")
-	mode, ok2 := tt.Find("切换到深色")
-	if !ok1 || !ok2 {
-		t.Fatalf("header lacks the shrink or dark mode button: %q", tt.Texts())
+	gear, ok2 := tt.Find("设置（⌘,）")
+	if !ok1 || !ok2 || gear.X <= shrink.X {
+		t.Fatal("expected settings to the right of shrink")
 	}
-	if mode.X <= shrink.X {
-		t.Fatal("the dark mode button should be right of the shrink button")
-	}
-	if err := tt.Click("切换到深色"); err != nil {
+	if err := tt.Click("设置（⌘,）"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Advance(time.Second)
 	tt.Frame()
-	if a.data.Settings.Appearance != "dark" {
-		t.Fatalf("appearance %q after the moon, want dark", a.data.Settings.Appearance)
+	if a.page != pageSettings {
+		t.Fatal("gear did not open settings")
+	}
+	for _, choice := range []struct{ label, value string }{{"深色", "dark"}, {"浅色", "light"}, {"跟随系统", "system"}} {
+		if err := tt.Click(choice.label); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if a.data.Settings.Appearance != choice.value {
+			t.Fatalf("selected %s, got %s", choice.label, a.data.Settings.Appearance)
+		}
 	}
 }
 

@@ -39,7 +39,7 @@ Built with Go and the native UI of [MyGo](https://github.com/egoist/mygo): no we
 - **Global shortcut and login:** <kbd>⌥ Space</kbd> shows or hides DiDa by default. Change or disable the shortcut and choose whether to open at login in General settings.
 - **Three-second undo:** deleting a task, subtask or group offers Undo for 3 seconds. The timer pauses while the pointer or keyboard focus is on the notification.
 
-Settings are organized into **Display** (language and interface size), **Appearance** (theme color, glass material, background transparency and glass when away), and **General** (open at login and global shortcut). Eight color choices include the default off-white. Click the title to switch between the DiDa logo and today's date; the sun/moon icon switches appearance, which initially follows the system.
+Click the gear in the top right to open Settings. Options are organized into **Display** (language and interface size), **Appearance** (system, light or dark mode, theme color, glass material, background transparency and glass when away), and **General** (open at login and global shortcut). Eight color choices include the default off-white. Click the title to switch between the DiDa logo and today's date.
 
 The logo and floating-ball count use **Great Vibes**. Other Latin text, numbers and dates use **JetBrains Mono**; Chinese uses the system's PingFang.
 
@@ -187,7 +187,7 @@ The fonts' licenses are in [`resources/licenses`](resources/licenses) and ship i
 - **全局快捷键与开机启动**：默认 <kbd>⌥ Space</kbd> 呼出或隐藏应用，可更换或关闭快捷键，也可设置开机启动。
 - **3 秒撤销**：删除待办、子任务或分组后提供 3 秒撤销机会，鼠标悬停或键盘焦点进入提示时暂停计时。
 
-设置页分为 **显示**（语言、界面大小）、**外观**（主题色、玻璃质感、背景透明度、离开时化为液态玻璃）和 **通用**（开机启动、全局快捷键）。共 8 个配色选项，包含默认米白色。点击标题可切换 Logo 和日期，点击日月图标切换深浅外观，初始跟随系统。
+点击右上角齿轮打开设置。设置页分为 **显示**（语言、界面大小）、**外观**（跟随系统、浅色或深色模式，主题色、玻璃质感、背景透明度、离开时化为液态玻璃）和 **通用**（开机启动、全局快捷键）。共 8 个配色选项，包含默认米白色。点击标题可切换 Logo 和日期。
 
 **玻璃质感**决定系统材质的磨砂／通透效果，**背景透明度**决定背景色的遮盖程度，两者独立调整。Logo 与悬浮球数字使用 **Great Vibes**，其他英文、数字和日期使用 **JetBrains Mono**，中文使用系统苹方。
 
